@@ -8,6 +8,7 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { refreshAccount } from './lib/api.ts'
 import { allNights, putNight } from './lib/db.ts'
 import { installPrompt, type InstallEvent } from './lib/notify.ts'
+import { withSummary } from './sonar/night.ts'
 
 addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault()
@@ -21,8 +22,8 @@ if ('serviceWorker' in navigator) {
   })
 }
 
-// A night cut short by a crash or closed tab still has its last checkpoint; keep it.
-void allNights().then((nights) => Promise.all(nights.filter((n) => n.partial).map((n) => putNight({ ...n, partial: false }))))
+// A night cut short by a crash or closed tab still has its last checkpoint; analyse and keep it.
+void allNights().then((nights) => Promise.all(nights.filter((n) => n.partial).map((n) => putNight({ ...withSummary(n), partial: false }))))
 void refreshAccount()
 addEventListener('online', () => void refreshAccount())
 

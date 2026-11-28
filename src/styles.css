@@ -951,7 +951,7 @@ h2 {
   display: flex;
   align-items: flex-end;
   gap: 6px;
-  padding-bottom: 20px;
+  padding: 0 34px 20px 0; /* right gutter holds the 5/h label clear of the bars */
 }
 
 .bar {
@@ -1035,6 +1035,174 @@ h2 {
   flex-direction: column;
   align-items: center;
   gap: 14px;
+}
+
+/* ---------- breathe ---------- */
+
+.choices {
+  display: grid;
+  gap: 8px;
+}
+
+.choice,
+.segmented button {
+  appearance: none;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--line-2);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+
+.choice span {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.choice[aria-checked='true'],
+.segmented button[aria-checked='true'] {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 14%, var(--surface-2));
+}
+
+.segmented {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
+}
+
+.segmented button {
+  min-height: 44px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+/* A session is full screen, like night mode. */
+body:has(.breathe.running) .tabs {
+  display: none;
+}
+
+.breathe.running {
+  min-height: 100dvh;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  gap: 24px;
+}
+
+.breath-stage {
+  position: relative;
+  width: min(72vw, 300px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+}
+
+.breath-guide,
+.breath-user {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  transform: scale(0.55);
+  will-change: transform;
+}
+
+.breath-guide {
+  background: radial-gradient(circle at 40% 35%, color-mix(in oklab, var(--accent) 55%, transparent), color-mix(in oklab, var(--accent) 12%, transparent) 70%);
+  box-shadow: 0 0 80px -10px color-mix(in oklab, var(--accent) 60%, transparent);
+}
+
+.breath-user {
+  border: 3px solid var(--moon);
+  transition: transform 0.2s linear;
+}
+
+.breath-phase {
+  font: 400 34px/1.1 var(--display);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.breath-phase span {
+  font: 500 15px var(--font);
+  color: var(--muted);
+}
+
+.breathe .stat {
+  min-width: 200px;
+}
+
+.center {
+  text-align: center;
+  max-width: 34ch;
+}
+
+.metric small {
+  font-size: 0.4em;
+  color: var(--muted);
+  margin-left: 4px;
+}
+
+/* ---------- tonight extras ---------- */
+
+.invite {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  transition: border-color 0.2s;
+}
+
+.invite:hover {
+  border-color: var(--line-2);
+}
+
+.invite div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.invite svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.last-night .eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.streak {
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warn);
+  background: color-mix(in oklab, var(--warn) 14%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
-import { Header } from '../components/ui.tsx'
+import { useEffect, useMemo, useState } from 'react'
+import { Header, Stat } from '../components/ui.tsx'
 import { nightsChanged } from '../lib/api.ts'
 import { allNights, type LocalNight } from '../lib/db.ts'
 import { fmtDay, fmtDur } from '../lib/format.ts'
+import { insights } from '../lib/insights.ts'
 import { severity } from '../sonar/night.ts'
 
 function Trend({ nights }: { nights: LocalNight[] }) {
@@ -24,6 +25,30 @@ function Trend({ nights }: { nights: LocalNight[] }) {
   )
 }
 
+/** Week-over-week change as text, e.g. "↓ 1.2 vs last week". */
+function delta(now: number | null, before: number | null) {
+  if (now === null || before === null) return undefined
+  const d = Math.round((now - before) * 10) / 10
+  return d === 0 ? 'same as last week' : `${d < 0 ? '↓' : '↑'} ${Math.abs(d)} vs last week`
+}
+
+function Insights({ nights }: { nights: LocalNight[] }) {
+  const { streak, best, thisWeek, lastWeek } = useMemo(() => insights(nights), [nights])
+  return (
+    <div className="stats grid">
+      <Stat label="Streak" value={streak} unit={streak === 1 ? 'night' : 'nights'} note={streak ? 'in a row' : 'track tonight to start one'} />
+      <Stat
+        label="Best night"
+        value={best ? best.summary.eventsPerHour : '–'}
+        unit={best ? '/h' : undefined}
+        note={best ? fmtDay(best.startedAt) : 'fewest events per hour'}
+      />
+      <Stat label="Events this week" value={thisWeek.eventsPerHour ?? '–'} unit="/h" note={delta(thisWeek.eventsPerHour, lastWeek.eventsPerHour)} />
+      <Stat label="Breathing this week" value={thisWeek.rate ?? '–'} unit="/min" note={delta(thisWeek.rate, lastWeek.rate)} />
+    </div>
+  )
+}
+
 export function History() {
   const [nights, setNights] = useState<LocalNight[] | null>(null)
   const version = nightsChanged.use()
@@ -40,6 +65,7 @@ export function History() {
       )}
       {!!nights?.length && (
         <>
+          <Insights nights={nights} />
           <section className="card">
             <h2>Events per hour</h2>
             <Trend nights={nights} />

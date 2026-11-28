@@ -12,16 +12,19 @@ No wearable, no camera, no app store. It's an installable web app.
 - **Live calibration:** a sonar scope showing where movement is, a live breathing waveform in millimetres, distance, rate and signal quality.
 - **Night mode:** a near-black screen with a dim clock and an orb that breathes with you, a wake lock, hold-to-end, and a gentle wake alarm.
 - **Morning report:** events per hour with AHI-style bands, a rate timeline, a breathing-depth ridgeline, and expandable event snippets. You can print it for a doctor or export the data.
+- **Breathe:** guided wind-down breathing (Calm, Box, 4-7-8). With sonar on, a second ring shows your real breathing, and you get a score for how closely you followed the guide.
+- **Share your night:** a poster of the night's breathing ridgeline and headline numbers, shared through the phone's share sheet.
+- **Streaks and insights:** nights in a row, your best night, and this week compared with last week.
 - **Local-first:** nights are stored in IndexedDB and checkpointed every minute, and a night cut short by a crash is recovered.
 - **Optional account:** passkey sign-in (no passwords) syncs nights across devices.
 - **Notifications:** bedtime reminders via Web Push, a "good morning" alert, and a warning if tracking is interrupted.
-- **Installable PWA** with offline app shell and light/dark themes.
+- **Installable PWA:** works fully offline after the first visit, cleans up old builds automatically, has home-screen shortcuts (Tonight, Breathe, History), and supports light and dark themes.
 
 ## How it works
 
 1. A 1024-sample linear chirp (18–22 kHz) plays on repeat. Each microphone frame is aligned to the chirp period.
 2. Each frame is mixed with the chirp and Fourier-transformed. Every FFT bin is a range of ~4.3 cm.
-3. The tracker picks the range bin with the strongest periodic motion in the breathing band (6–40 breaths/min). It fits a circle to that bin's I/Q trajectory and converts phase to displacement: `mm = Δφ · λ / 4π`.
+3. Every echo's phase is measured relative to the direct speaker-to-mic path, which cancels timing jitter in the audio stack. The tracker picks the range bin with the strongest periodic motion in the breathing band (6–40 breaths/min). It fits a circle to that bin's I/Q trajectory and converts phase to displacement: `mm = Δφ · λ / 4π`.
 4. Overnight, breathing depth is compared with a 2-minute baseline. A drop of at least 30% lasting 10–120 s is an event, and a drop of 70% or more is a pause.
 
 Raw audio never leaves the device.
@@ -33,11 +36,13 @@ src/
   sonar/          signal processing, no UI (runs in the browser and in tests)
     dsp.ts        chirp, dechirp + FFT range profiles, breathing tracker
     night.ts      overnight recorder and analysis (events, rates, depth)
+    breath.ts     guided breathing patterns and the follow score
     engine.ts     Web Audio plumbing: speaker, microphone, worklet
   session.ts      the night in progress: engine, wake lock, checkpoints, alarm
-  lib/            app services: API + sync, IndexedDB, settings, notifications
+  lib/            app services: API and sync rules, IndexedDB, settings,
+                  notifications, wake lock, insights, share poster
   components/     reusable UI and canvas charts
-  screens/        one file per screen (Tonight, Live, Night, Report, History, Settings)
+  screens/        one file per screen (Tonight, Live, Night, Breathe, Report, History, Settings)
 public/
   sonar-worklet.js  audio thread: plays the chirp, returns aligned mic frames
   sw.js             offline cache, push and notification clicks
@@ -50,7 +55,7 @@ server/
   push.ts         push subscriptions and bedtime reminders
   db.ts           SQLite schema
   schemas.ts      request validation
-test/             pipeline simulation and API security tests
+test/             pipeline simulation, API security, sync, breathing and insight tests
 ```
 
 Data flows one way: microphone frames → `RangeProfiler` → `Tracker` samples → `Recorder` (4 Hz trace) → `analyze` → a `Night`, stored in IndexedDB and optionally synced.
@@ -100,7 +105,9 @@ npm test          # signal-processing simulation + API security tests
 npm run typecheck
 ```
 
-The sonar test simulates a bedroom (a direct speaker-to-mic path, a wall, and a breathing chest that stops for 25 s) through the full pipeline. It checks the breathing rate, distance, millimetre amplitude and the detected pause.
+The sonar tests simulate a bedroom (a direct speaker-to-mic path, a wall, and a breathing chest that stops for 25 s) through the full pipeline. They check the breathing rate, distance, millimetre amplitude, the detected pause, crash recovery, and tracking under slight speaker/mic clock drift.
+
+Tracking assumes the speaker and microphone share one audio clock, as built-in phone hardware does. External audio devices with independent clocks can drift too far for it.
 
 ## License
 

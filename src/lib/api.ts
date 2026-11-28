@@ -1,5 +1,6 @@
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { allNights, deleteLocalNight, putNight, type LocalNight } from './db.ts'
+import { planSync } from './syncPlan.ts'
 import { createStore } from './store.ts'
 import type { Night } from '../sonar/night.ts'
 
@@ -62,34 +63,37 @@ export async function signIn() {
   await sync()
 }
 
+/** After leaving an account, this device's nights are local-only again. */
+async function detach() {
+  account.set((a) => ({ ...a, user: null }))
+  for (const n of await allNights()) if (n.synced) await putNight({ ...n, synced: false })
+}
+
 export async function signOut() {
   await call('POST', '/api/auth/logout', {})
-  account.set((a) => ({ ...a, user: null }))
+  await detach()
 }
 
 export async function deleteAccount() {
   await call('DELETE', '/api/me')
-  account.set((a) => ({ ...a, user: null }))
+  await detach()
 }
 
 const toServer = ({ synced: _s, partial: _p, ...n }: LocalNight): Night => n
 
-/** Two-way merge: upload nights this device has that the server lacks, download the rest. */
+/** Two-way merge with the server; see planSync for the rules. */
 export async function sync() {
   if (!account.get().user) return
   const [{ nights: remote }, local] = await Promise.all([call<{ nights: { id: string }[] }>('GET', '/api/nights'), allNights()])
-  const remoteIds = new Set(remote.map((r) => r.id))
-  const localIds = new Set(local.map((n) => n.id))
-  for (const n of local) {
-    if (n.partial || (n.synced && remoteIds.has(n.id))) continue
-    await call('PUT', `/api/nights/${n.id}`, toServer(n))
+  const plan = planSync(local, new Set(remote.map((r) => r.id)))
+  const byId = new Map(local.map((n) => [n.id, n]))
+  for (const id of plan.upload) {
+    const n = byId.get(id)!
+    await call('PUT', `/api/nights/${id}`, toServer(n))
     await putNight({ ...n, synced: true })
   }
-  for (const r of remote) {
-    if (localIds.has(r.id)) continue
-    const n = await call<Night>('GET', `/api/nights/${r.id}`)
-    await putNight({ ...n, synced: true })
-  }
+  for (const id of plan.drop) await deleteLocalNight(id)
+  for (const id of plan.download) await putNight({ ...(await call<Night>('GET', `/api/nights/${id}`)), synced: true })
   nightsChanged.set((v) => v + 1)
 }
 

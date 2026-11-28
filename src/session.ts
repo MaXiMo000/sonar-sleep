@@ -1,10 +1,11 @@
 // The night in progress: owns the audio engine, the recorder, the wake lock,
 // checkpoints to IndexedDB, and the wake alarm.
 import { account, nightsChanged, sync } from './lib/api.ts'
-import { putNight } from './lib/db.ts'
+import { deleteLocalNight, putNight } from './lib/db.ts'
 import { notifyLocal } from './lib/notify.ts'
 import { settings } from './lib/settings.ts'
 import { createStore } from './lib/store.ts'
+import { keepAwake } from './lib/wakeLock.ts'
 import { makeBand, metersPerBin, type Sample } from './sonar/dsp.ts'
 import { playChime, startEngine, type Engine } from './sonar/engine.ts'
 import { Recorder } from './sonar/night.ts'
@@ -30,20 +31,11 @@ let engine: Engine | null = null
 let recorder: Recorder | null = null
 let nightId = ''
 let timers: number[] = []
-let wakeLock: WakeLockSentinel | null = null
-
-async function lockScreen() {
-  try {
-    wakeLock = await navigator.wakeLock?.request('screen')
-  } catch {
-    wakeLock = null
-  }
-}
+let releaseAwake = () => {}
 
 function onVisibility() {
-  if (session.get().status !== 'running') return
-  if (document.visibilityState === 'visible') void lockScreen()
-  else void notifyLocal('Sonar Sleep paused', 'Keep the app open with the screen on so it can keep listening.', '/#/night', 'paused')
+  if (session.get().status === 'running' && document.visibilityState === 'hidden')
+    void notifyLocal('Sonar Sleep paused', 'Keep the app open with the screen on so it can keep listening.', '/#/night', 'paused')
 }
 
 /** Next occurrence of HH:MM after `from`. */
@@ -57,7 +49,7 @@ function nextTime(hhmm: string, from = Date.now()) {
 
 async function checkpoint() {
   if (!recorder) return
-  await putNight({ ...recorder.toNight(nightId, Date.now()), partial: true })
+  await putNight({ ...recorder.toNight(nightId, Date.now(), false), partial: true })
 }
 
 export async function startNight() {
@@ -72,13 +64,13 @@ export async function startNight() {
       recorder?.add(Date.now(), sample)
       live.set(sample)
     }, gain)
-    await lockScreen()
+    releaseAwake = keepAwake()
     document.addEventListener('visibilitychange', onVisibility)
     const alarmAt = alarm ? nextTime(wake, start) : null
     timers = [
       window.setInterval(() => void checkpoint(), 60_000),
       window.setInterval(() => {
-        if (alarmAt && Date.now() >= alarmAt) void endNight(true)
+        if (alarmAt && Date.now() >= alarmAt) void endNight({ byAlarm: true })
       }, 5_000),
     ]
     session.set((s) => ({ ...s, status: 'running', startedAt: start, alarmAt, mpb: metersPerBin(makeBand(engine!.sampleRate)) }))
@@ -92,29 +84,38 @@ export function setGain(g: number) {
   engine?.setGain(g)
 }
 
-/** Stops listening and saves the night. Returns its id, or null if nothing was recorded. */
-export async function endNight(byAlarm = false): Promise<string | null> {
+/**
+ * Stops listening and saves the night (unless `discard`, e.g. cancelling
+ * calibration). Returns the saved night's id, or null.
+ */
+export async function endNight({ byAlarm = false, discard = false } = {}): Promise<string | null> {
   timers.forEach(clearInterval)
   timers = []
   document.removeEventListener('visibilitychange', onVisibility)
-  await wakeLock?.release().catch(() => {})
-  wakeLock = null
+  releaseAwake()
   await engine?.stop().catch(() => {})
   engine = null
   const rec = recorder
   recorder = null
-  let id: string | null = null
-  if (rec && rec.seconds >= 60) {
-    id = nightId
-    await putNight(rec.toNight(id, Date.now()))
-    nightsChanged.set((v) => v + 1)
-    if (account.get().user) void sync().catch(() => {})
-    if (byAlarm) {
-      playChime()
-      void notifyLocal('Good morning', 'Your night report is ready.', `/#/report/${id}`, 'morning')
-    }
-  }
   live.set(null)
-  session.set((s) => ({ ...s, status: 'idle', error: null, startedAt: null, alarmAt: null, morning: byAlarm ? id : null }))
+  let id: string | null = null
+  try {
+    if (discard) await deleteLocalNight(nightId) // drop any checkpoint too
+    else if (rec && rec.seconds >= 60) {
+      await putNight(rec.toNight(nightId, Date.now()))
+      id = nightId
+      if (account.get().user) void sync().catch(() => {})
+    }
+    session.set((s) => ({ ...s, status: 'idle', error: null, startedAt: null, alarmAt: null, morning: byAlarm ? id : null }))
+  } catch {
+    // The last checkpoint (at most a minute old) is still stored and is recovered on next launch.
+    session.set((s) => ({ ...s, status: 'error', error: 'Could not save the end of the night. Free up some storage; the rest is kept.', startedAt: null, alarmAt: null }))
+  } finally {
+    nightsChanged.set((v) => v + 1)
+  }
+  if (id && byAlarm) {
+    playChime()
+    void notifyLocal('Good morning', 'Your night report is ready.', `/#/report/${id}`, 'morning')
+  }
   return id
 }

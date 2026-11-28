@@ -5,6 +5,7 @@ import { go, Header, Notice, Stat } from '../components/ui.tsx'
 import { removeNight } from '../lib/api.ts'
 import { getNight, type LocalNight } from '../lib/db.ts'
 import { downloadJson } from '../lib/download.ts'
+import { sharePoster } from '../lib/poster.ts'
 import { fmtClock, fmtDay, fmtDur, fmtSec } from '../lib/format.ts'
 import { decodeWave, severity, WAVE_FS, type NightEvent } from '../sonar/night.ts'
 import { theme, useCanvas } from '../components/canvas.ts'
@@ -34,6 +35,7 @@ function Snippet({ wave, e }: { wave: Float32Array; e: NightEvent }) {
 export function Report({ id }: { id: string }) {
   const [night, setNight] = useState<LocalNight | null | undefined>(undefined)
   const [open, setOpen] = useState<number | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   useEffect(() => void getNight(id).then((n) => setNight(n ?? null)), [id])
   const wave = useMemo(() => (night ? decodeWave(night.wave) : new Float32Array()), [night])
   if (night === undefined) return <main className="screen"><Header title="Report" back="#/history" /></main>
@@ -108,13 +110,22 @@ export function Report({ id }: { id: string }) {
         Sonar Sleep is a screening aid, not a medical device or diagnosis. If you snore loudly, wake up gasping, or feel tired during the day, show this report to a doctor and ask about a sleep study.
       </Notice>
 
+      {actionError && <Notice tone="error">{actionError}</Notice>}
       <div className="actions no-print">
+        <button className="btn primary" onClick={() => sharePoster(night).catch((e: unknown) => setActionError(e instanceof Error ? e.message : 'Could not share'))}>
+          Share night
+        </button>
         <button className="btn" onClick={() => window.print()}>Print for your doctor</button>
         <button className="btn ghost" onClick={exportJson}>Export data</button>
         <button
           className="btn danger"
           onClick={() => {
-            if (confirm('Delete this night from all your devices? This can’t be undone.')) void removeNight(night.id).then(() => go('#/history'))
+            if (!confirm('Delete this night from all your devices? This can’t be undone.')) return
+            setActionError(null)
+            removeNight(night.id).then(
+              () => go('#/history'),
+              (e: unknown) => setActionError(`Not deleted: ${e instanceof Error ? e.message : 'something went wrong'}. Try again when online.`),
+            )
           }}
         >
           Delete

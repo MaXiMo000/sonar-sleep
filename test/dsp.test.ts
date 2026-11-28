@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { chirpPhase, fft, makeBand, RangeProfiler, SPEED_OF_SOUND, taper, Tracker, type Sample } from '../src/sonar/dsp.ts'
-import { analyze, decodeWave, encodeWave, Recorder, WAVE_FS } from '../src/sonar/night.ts'
+import { analyze, decodeWave, encodeWave, Recorder, WAVE_FS, withSummary } from '../src/sonar/night.ts'
 
 test('fft matches a direct DFT', () => {
   const n = 16
@@ -31,7 +31,7 @@ test('wave encoding round-trips with gaps', () => {
   assert.ok(Math.abs(back[2] + 4.56) < 0.006)
 })
 
-function simulate(seconds: number, apnea: [number, number] | null) {
+function simulate(seconds: number, apnea: [number, number] | null, latencySamples = 3721, driftPpm = 0) {
   const sr = 48000
   const band = makeBand(sr)
   const T = band.n / sr
@@ -39,7 +39,8 @@ function simulate(seconds: number, apnea: [number, number] | null) {
     const tm = ((time % T) + T) % T
     return taper(band, tm) * Math.cos(chirpPhase(band, tm))
   }
-  const latency = 3721 / sr // unknown output→input delay of the audio stack
+  // unknown output→input delay of the audio stack; mismatched clocks make it creep
+  const latencyAt = (t: number) => latencySamples / sr + t * driftPpm * 1e-6
   const chest = (t: number) => {
     const still = apnea && t >= apnea[0] && t < apnea[1]
     return 0.8 + (still ? 0 : 0.004 * Math.sin(2 * Math.PI * 0.25 * t))
@@ -55,6 +56,7 @@ function simulate(seconds: number, apnea: [number, number] | null) {
   for (let f = 0; f < frames; f++) {
     for (let i = 0; i < band.n; i++) {
       const t = (f * band.n + i) / sr
+      const latency = latencyAt(t)
       frame[i] =
         0.5 * tx(t - latency - 0.05 / SPEED_OF_SOUND) +
         0.05 * tx(t - latency - (2 * 2.1) / SPEED_OF_SOUND) +
@@ -89,4 +91,18 @@ test('tracks breathing rate, distance and a 25 s pause', () => {
   assert.ok(e.t > 145 && e.t < 160 && e.dur >= 15 && e.dur <= 30, JSON.stringify(e))
   const m = s.perMinute[1]
   assert.ok(m !== null && Math.abs(m - 15) < 1, `minute rate ${m}`)
+
+  // A crash checkpoint (saved without analysis) recovers to the same findings.
+  const recovered = withSummary(rec.toNight('x', 0, false)).summary
+  assert.deepEqual(recovered.events, s.events)
+  assert.equal(recovered.rate?.avg, s.rate?.avg)
+})
+
+test('keeps tracking under slight speaker/mic clock drift', () => {
+  // 0.5 ppm moves every echo by ~1.5 samples over the run. Before echoes were
+  // referenced to the direct path this scored 0%.
+  const { samples } = simulate(150, null, 3721, 0.5)
+  const late = samples.filter((s) => s.t > 40)
+  const good = late.filter((s) => s.mm !== null && s.rate !== null && Math.abs(s.rate - 15) < 1).length
+  assert.ok(good / late.length > 0.8, `tracked ${good}/${late.length}`)
 })

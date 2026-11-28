@@ -35,6 +35,8 @@ export type Night = {
   summary: Summary
 }
 
+const EMPTY_SUMMARY: Summary = { tracked: 0, rate: null, perMinute: [], events: [], eventsPerHour: null, longest: 0, restless: 0 }
+
 /** Collects tracker samples into fixed 0.25 s bins keyed by wall-clock time. */
 export class Recorder {
   readonly startMs: number
@@ -66,7 +68,8 @@ export class Recorder {
     return Uint8Array.from(this.mov)
   }
 
-  toNight(id: string, endMs: number): Night {
+  /** The night so far. Checkpoints skip the analysis; `withSummary` adds it on recovery. */
+  toNight(id: string, endMs: number, summarize = true): Night {
     const wave = this.wave()
     const moving = this.moving()
     return {
@@ -76,7 +79,7 @@ export class Recorder {
       endedAt: new Date(endMs).toISOString(),
       wave: encodeWave(wave),
       moves: toIntervals(moving),
-      summary: analyze(wave, moving),
+      summary: summarize ? analyze(wave, moving) : EMPTY_SUMMARY,
     }
   }
 }
@@ -106,6 +109,18 @@ function toIntervals(flags: Uint8Array): [number, number][] {
     i = j
   }
   return out
+}
+
+function fromIntervals(moves: [number, number][], length: number): Uint8Array {
+  const out = new Uint8Array(length)
+  for (const [t, d] of moves) out.fill(1, Math.round(t * WAVE_FS), Math.min(length, Math.round((t + d) * WAVE_FS)))
+  return out
+}
+
+/** Recomputes a night's summary from its stored trace (used for checkpoints recovered after a crash). */
+export function withSummary(n: Night): Night {
+  const wave = decodeWave(n.wave)
+  return { ...n, summary: analyze(wave, fromIntervals(n.moves, wave.length)) }
 }
 
 /** Breathing depth (peak-to-peak estimate, 2√2·std) per `winS`-second window; NaN where under half measured. */

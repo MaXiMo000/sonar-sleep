@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { account, nightsChanged } from '../lib/api.ts'
 import { allNights, type LocalNight } from '../lib/db.ts'
 import { settings as settingsStore, updateSettings } from '../lib/settings.ts'
 import { fmtDay, fmtDur } from '../lib/format.ts'
+import { insights } from '../lib/insights.ts'
 import { session, startNight } from '../session.ts'
 import { severity } from '../sonar/night.ts'
 import { go, Notice, Toggle } from '../components/ui.tsx'
@@ -26,12 +27,14 @@ function useCharging() {
 
 export function Tonight() {
   const settings = settingsStore.use()
-  const [last, setLast] = useState<LocalNight | null>(null)
+  const [nights, setNights] = useState<LocalNight[]>([])
   const { user } = account.use()
   const { status, error } = session.use()
   const version = nightsChanged.use()
   const charging = useCharging()
-  useEffect(() => void allNights().then((n) => setLast(n.find((x) => !x.partial) ?? null)), [version])
+  useEffect(() => void allNights().then((n) => setNights(n.filter((x) => !x.partial))), [version])
+  const last = nights[0] ?? null
+  const streak = useMemo(() => insights(nights).streak, [nights])
   const begin = async () => {
     await startNight()
     if (session.get().status === 'running') go('#/live')
@@ -91,10 +94,21 @@ export function Tonight() {
         </ul>
       </section>
 
+      <a className="card invite" href="#/breathe">
+        <div>
+          <b>Wind down first</b>
+          <span className="muted">Two minutes of guided breathing, with sonar following along.</span>
+        </div>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+      </a>
+
       {last && (
         <a className="card last-night" href={`#/report/${last.id}`}>
           <div>
-            <p className="eyebrow">Last night · {fmtDay(last.startedAt)}</p>
+            <p className="eyebrow">
+              Last night · {fmtDay(last.startedAt)}
+              {streak > 1 && <span className="streak">{streak}-night streak</span>}
+            </p>
             <p className="big">{fmtDur(last.summary.tracked)}</p>
             <p className="muted">{last.summary.rate ? `${last.summary.rate.avg} breaths/min` : 'Breathing not measured'}</p>
           </div>

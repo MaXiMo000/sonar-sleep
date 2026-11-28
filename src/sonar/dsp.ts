@@ -148,6 +148,22 @@ export function autocorrPeak(x: ArrayLike<number>, lagMin: number, lagMax: numbe
   return { lag: l + shift, r: r[l] }
 }
 
+/**
+ * Removes the best-fit straight line in place and returns the remaining
+ * energy. Slow drifts (e.g. clock drift moving sidelobes) are ramps, not
+ * breathing, and would otherwise look periodic to the autocorrelation.
+ */
+function detrend(p: Float64Array): number {
+  const n = p.length
+  const mid = (n - 1) / 2
+  let sy = 0, sxy = 0, sxx = 0
+  for (let j = 0; j < n; j++) { sy += p[j]; sxy += (j - mid) * p[j]; sxx += (j - mid) ** 2 }
+  const mean = sy / n, slope = sxx ? sxy / sxx : 0
+  let v = 0
+  for (let j = 0; j < n; j++) { p[j] -= mean + slope * (j - mid); v += p[j] * p[j] }
+  return v
+}
+
 /** Least-squares (Kasa) circle fit; null when the points do not pin down a circle. */
 function fitCircle(xs: ArrayLike<number>, ys: ArrayLike<number>): { cx: number; cy: number; r: number } | null {
   const n = xs.length
@@ -222,6 +238,7 @@ export class Tracker {
   private prevRe: Float64Array
   private prevIm: Float64Array
   private direct = 0
+  private switchAt = 0
   // movement detection
   private mHist: Float64Array
   private mMedian = 0
@@ -281,18 +298,42 @@ export class Tracker {
     const fs = this.fs
     const i = this.n++
 
+    // Direct (speaker-to-mic) path = strongest bin. Clock drift walks it across
+    // bins; the margin stops near-equal neighbours from trading places on noise.
+    let d = 0
     for (let b = 0; b < this.k; b++) {
+      this.magEma[b] += 0.05 * (Math.hypot(zr[b], zi[b]) - this.magEma[b])
+      if (this.magEma[b] > this.magEma[d]) d = b
+    }
+    const switched = d !== this.direct && this.magEma[d] > 1.3 * this.magEma[this.direct]
+    if (switched) {
+      // Every echo moved with it, so the tracked offset still points at the chest.
+      this.direct = d
+      this.switchAt = i
+      this.center = null
+    }
+    const echo = this.magEma[this.direct]
+
+    // Measure every echo's phase relative to the direct path. Clock drift and
+    // jitter rotate all echoes together, so this cancels most of it.
+    // shortcut: a small rotation that grows with range remains, so tracking
+    // holds up to ~0.5 ppm of speaker/mic clock drift (built-in hardware shares
+    // one clock, 0 ppm); for external audio, estimate the drift from the direct
+    // path's bin motion and resample the frames.
+    const dm = Math.hypot(zr[this.direct], zi[this.direct]) || 1
+    const ur = zr[this.direct] / dm, ui = zi[this.direct] / dm
+    for (let b = 0; b < this.k; b++) {
+      const r = zr[b] * ur + zi[b] * ui
+      zi[b] = zi[b] * ur - zr[b] * ui
+      zr[b] = r
       this.hRe[b * this.w + this.pos] = zr[b]
       this.hIm[b * this.w + this.pos] = zi[b]
-      this.magEma[b] += 0.05 * (Math.hypot(zr[b], zi[b]) - this.magEma[b])
     }
     this.pos = (this.pos + 1) % this.w
     this.filled = Math.min(this.w, this.filled + 1)
-
-    let d = 0
-    for (let b = 1; b < this.k; b++) if (this.magEma[b] > this.magEma[d]) d = b
-    if (d !== this.direct) { this.direct = d; this.sel = -1; this.center = null }
-    const echo = this.magEma[this.direct]
+    // Samples since the reference last changed; older history is not comparable.
+    const steady = Math.min(this.filled, i - this.switchAt + 1)
+    if (switched) { this.prevRe.set(zr); this.prevIm.set(zi) }
 
     // Movement: sudden broadband change across the candidate bins.
     let m = 0
@@ -314,8 +355,8 @@ export class Tracker {
     }
     const moving = i <= this.movingUntil
 
-    if (this.filled >= fs * 10 && (i % Math.round(fs * 3) === 0 || this.sel < 0)) this.select()
-    if (this.sel >= 0 && !moving && (i % Math.round(fs * 3) === 0 || !this.center)) this.refit()
+    if (steady >= fs * 10 && (i % Math.round(fs * 3) === 0 || this.sel < 0)) this.select(steady)
+    if (this.sel >= 0 && !moving && steady >= fs * 6 && (i % Math.round(fs * 3) === 0 || !this.center)) this.refit(steady)
 
     let mm: number | null = null
     if (this.sel >= 0 && this.center) {
@@ -360,8 +401,8 @@ export class Tracker {
   }
 
   /** Picks the range bin with the strongest periodic motion in the breathing band. */
-  private select() {
-    const len = Math.min(this.filled, Math.round(this.fs * 20))
+  private select(steady: number) {
+    const len = Math.min(steady, Math.round(this.fs * 20))
     let best = -1, bestScore = 0, curScore = 0
     for (let off = 2; off <= this.maxOff; off++) {
       const { xs, ys } = this.series(this.bin(off), len)
@@ -376,8 +417,8 @@ export class Tracker {
       const th = 0.5 * Math.atan2(2 * sxy, sxx - syy)
       const c = Math.cos(th), s = Math.sin(th)
       const p = new Float64Array(len)
-      let v = 0
-      for (let j = 0; j < len; j++) { p[j] = (xs[j] - mx) * c + (ys[j] - my) * s; v += p[j] * p[j] }
+      for (let j = 0; j < len; j++) p[j] = (xs[j] - mx) * c + (ys[j] - my) * s
+      const v = detrend(p)
       const pk = autocorrPeak(p, Math.round(this.fs * 1.5), Math.round(this.fs * 10))
       const score = (v / len) * Math.max(0, pk?.r ?? 0) ** 2
       if (off === this.sel) curScore = score
@@ -389,8 +430,8 @@ export class Tracker {
     }
   }
 
-  private refit() {
-    const len = Math.min(this.filled, Math.round(this.fs * 20))
+  private refit(steady: number) {
+    const len = Math.min(steady, Math.round(this.fs * 20))
     const b = this.bin(this.sel)
     const { xs, ys } = this.series(b, len)
     const c = fitCircle(xs, ys)

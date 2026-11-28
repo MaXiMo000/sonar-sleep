@@ -59,7 +59,7 @@ export function Live() {
         />
       </label>
       <div className="actions">
-        <button className="btn ghost" onClick={() => void endNight().then(() => go('#/tonight'))}>Cancel</button>
+        <button className="btn ghost" onClick={() => void endNight({ discard: true }).then(() => go('#/tonight'))}>Cancel</button>
         <a className="btn primary" href="#/night">Sleep now</a>
       </div>
     </main>

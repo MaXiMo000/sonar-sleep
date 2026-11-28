@@ -8,6 +8,7 @@ import { startReminders } from './push.ts'
 
 const env = process.env
 const port = Number(env.PORT ?? 8787)
+if (env.NODE_ENV === 'production' && !env.ORIGIN) throw new Error('Set ORIGIN to the public URL of the app, e.g. https://sleep.example.com')
 const origin = env.ORIGIN ?? 'http://localhost:5173'
 if (!/^https?:\/\/[^/]+$/.test(origin)) throw new Error('ORIGIN must be scheme://host[:port] with no path')
 if (!origin.startsWith('https://') && !/^http:\/\/localhost(:\d+)?$/.test(origin)) throw new Error('ORIGIN must use https outside localhost')
