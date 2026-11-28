@@ -6,7 +6,9 @@ export function createStore<T>(initial: T) {
   const subs = new Set<() => void>()
   const subscribe = (fn: () => void) => {
     subs.add(fn)
-    return () => subs.delete(fn)
+    return () => {
+      subs.delete(fn)
+    }
   }
   return {
     get: () => value,

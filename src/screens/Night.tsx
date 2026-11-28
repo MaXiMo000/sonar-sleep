@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { go, HoldButton } from '../components/ui.tsx'
 import { fmtClock } from '../lib/format.ts'
-import { endNight, onSample, session } from '../session.ts'
+import { endNight, live, session } from '../session.ts'
+
+/** Breathing rate line; the only part of night mode that re-renders per sample. */
+function LiveRate() {
+  const rate = live.use()?.rate
+  return <>{rate ? `${Math.round(rate)} breaths/min` : 'Listening'}</>
+}
 
 /** Near-black bedside screen: a dim clock and an orb that breathes with you. */
 export function Night() {
-  const { status, sample, alarmAt, morning } = session.use()
+  const { status, alarmAt, morning } = session.use()
   const [now, setNow] = useState(Date.now())
   const [awake, setAwake] = useState(false)
   const orb = useRef<HTMLDivElement>(null)
@@ -16,8 +22,9 @@ export function Night() {
   }, [])
   useEffect(() => {
     let peak = 3
-    return onSample((s) => {
-      if (s.mm === null || !orb.current) return
+    return live.subscribe(() => {
+      const s = live.get()
+      if (!s || s.mm === null || !orb.current) return
       peak = Math.max(2, peak * 0.999, Math.abs(s.mm))
       orb.current.style.transform = `scale(${1 + 0.18 * (s.mm / peak)})`
     })
@@ -51,7 +58,7 @@ export function Night() {
         <div className="orb" ref={orb} />
       </div>
       <p className="night-status" role="status">
-        {sample?.rate ? `${Math.round(sample.rate)} breaths/min` : 'Listening'}
+        <LiveRate />
         {alarmAt ? ` · alarm ${fmtClock(alarmAt)}` : ''}
       </p>
       <div className="night-controls" onClick={(e) => e.stopPropagation()}>

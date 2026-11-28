@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { account, nightsChanged } from '../lib/api.ts'
-import { allNights, loadSettings, saveSettings, type LocalNight } from '../lib/db.ts'
+import { allNights, type LocalNight } from '../lib/db.ts'
+import { settings as settingsStore, updateSettings } from '../lib/settings.ts'
 import { fmtDay, fmtDur } from '../lib/format.ts'
 import { session, startNight } from '../session.ts'
 import { severity } from '../sonar/night.ts'
@@ -24,18 +25,13 @@ function useCharging() {
 }
 
 export function Tonight() {
-  const [settings, setSettings] = useState(loadSettings)
+  const settings = settingsStore.use()
   const [last, setLast] = useState<LocalNight | null>(null)
   const { user } = account.use()
   const { status, error } = session.use()
   const version = nightsChanged.use()
   const charging = useCharging()
   useEffect(() => void allNights().then((n) => setLast(n.find((x) => !x.partial) ?? null)), [version])
-  const update = (patch: Partial<typeof settings>) => {
-    const next = { ...settings, ...patch }
-    setSettings(next)
-    saveSettings(next)
-  }
   const begin = async () => {
     await startNight()
     if (session.get().status === 'running') go('#/live')
@@ -67,9 +63,9 @@ export function Tonight() {
         <div className="row">
           <label className="field">
             <span>Wake alarm</span>
-            <input type="time" value={settings.wake} onChange={(e) => update({ wake: e.target.value })} />
+            <input type="time" value={settings.wake} onChange={(e) => updateSettings({ wake: e.target.value })} />
           </label>
-          <Toggle label="Gentle alarm" checked={settings.alarm} onChange={(alarm) => update({ alarm })} />
+          <Toggle label="Gentle alarm" checked={settings.alarm} onChange={(alarm) => updateSettings({ alarm })} />
         </div>
       </section>
 

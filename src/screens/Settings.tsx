@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Header, Notice, Toggle } from '../components/ui.tsx'
 import { account, deleteAccount, signIn, signOut, signUp, testPush } from '../lib/api.ts'
-import { allNights, clearNights, loadSettings, saveSettings } from '../lib/db.ts'
+import { allNights, clearNights } from '../lib/db.ts'
+import { downloadJson } from '../lib/download.ts'
+import { settings as settingsStore, updateSettings } from '../lib/settings.ts'
 import { disableReminders, enableReminders, installPrompt, isIos, isStandalone, remindersOn } from '../lib/notify.ts'
 
 export function Settings() {
   const { user, pushKey, online } = account.use()
   const install = installPrompt.use()
-  const [settings, setSettings] = useState(loadSettings)
+  const settings = settingsStore.use()
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ tone: 'info' | 'error'; text: string } | null>(null)
@@ -28,19 +30,7 @@ export function Settings() {
       setBusy(false)
     }
   }
-  const update = (patch: Partial<typeof settings>) => {
-    const next = { ...settings, ...patch }
-    setSettings(next)
-    saveSettings(next)
-  }
-  const exportAll = async () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(await allNights())], { type: 'application/json' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'sonar-sleep-export.json'
-    a.click()
-    URL.revokeObjectURL(url)
-  }
+  const exportAll = async () => downloadJson('sonar-sleep-export.json', await allNights())
   const iosNeedsInstall = isIos() && !isStandalone()
 
   return (
@@ -107,7 +97,7 @@ export function Settings() {
                   type="time"
                   value={settings.reminder}
                   onChange={(e) => {
-                    update({ reminder: e.target.value })
+                    updateSettings({ reminder: e.target.value })
                     if (reminders) void run(() => enableReminders(e.target.value))
                   }}
                 />

@@ -5,6 +5,7 @@ import { Night } from './screens/Night.tsx'
 import { Report } from './screens/Report.tsx'
 import { Settings } from './screens/Settings.tsx'
 import { Tonight } from './screens/Tonight.tsx'
+import { resetTheme } from './components/canvas.ts'
 import { session } from './session.ts'
 
 const subscribe = (fn: () => void) => {
@@ -26,6 +27,7 @@ export function App() {
   const immersive = route === 'night'
   useEffect(() => {
     document.documentElement.dataset.mode = immersive ? 'night' : ''
+    resetTheme()
     scrollTo(0, 0)
   }, [hash, immersive])
   const screen =

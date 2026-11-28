@@ -1,11 +1,10 @@
-import { useState } from 'react'
 import { LiveWave } from '../components/LiveWave.tsx'
 import { Scope } from '../components/Scope.tsx'
 import { go, Header, Notice, Stat } from '../components/ui.tsx'
-import { loadSettings, saveSettings } from '../lib/db.ts'
-import { endNight, session, setGain, startNight } from '../session.ts'
+import { settings, updateSettings } from '../lib/settings.ts'
+import { endNight, live, session, setGain, startNight } from '../session.ts'
 
-function status(s: ReturnType<typeof session.get>['sample']) {
+function status(s: ReturnType<typeof live.get>) {
   if (!s) return { tone: 'info' as const, text: 'Warming up the sonar…' }
   if (s.echo < 2e-4) return { tone: 'warn' as const, text: 'Can’t hear the chirp. Turn the volume up and switch off silent mode.' }
   if (s.moving) return { tone: 'info' as const, text: 'Movement detected. Settle in and keep still for a moment.' }
@@ -15,8 +14,9 @@ function status(s: ReturnType<typeof session.get>['sample']) {
 }
 
 export function Live() {
-  const { status: st, sample: s, error, mpb } = session.use()
-  const [gain, setG] = useState(() => loadSettings().gain)
+  const { status: st, error, mpb } = session.use()
+  const s = live.use()
+  const { gain } = settings.use()
   const msg = status(s)
   if (st !== 'running')
     return (
@@ -53,9 +53,8 @@ export function Live() {
           value={gain}
           onChange={(e) => {
             const g = Number(e.target.value)
-            setG(g)
             setGain(g)
-            saveSettings({ ...loadSettings(), gain: g })
+            updateSettings({ gain: g })
           }}
         />
       </label>

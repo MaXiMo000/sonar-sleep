@@ -1,6 +1,24 @@
 import { useEffect, useRef } from 'react'
 
-export const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+const TOKENS = ['bg', 'surface', 'text', 'line', 'faint', 'accent', 'warn'] as const
+type Theme = Record<(typeof TOKENS)[number], string>
+
+let cached: Theme | null = null
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => resetTheme())
+
+/** Clears cached colours; call when the theme tokens change. */
+export function resetTheme() {
+  cached = null
+}
+
+/** Theme colours for canvas drawing, read from CSS tokens once and cached. */
+export function theme(): Theme {
+  if (!cached) {
+    const style = getComputedStyle(document.documentElement)
+    cached = Object.fromEntries(TOKENS.map((t) => [t, style.getPropertyValue(`--${t}`).trim()])) as Theme
+  }
+  return cached
+}
 
 /**
  * Sizes a canvas to its CSS box at device pixel ratio and calls draw on

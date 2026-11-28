@@ -96,7 +96,7 @@ export function decodeWave(b64: string): Float32Array {
   return Float32Array.from(new Int16Array(bytes.buffer), (v) => (v === NO_SIGNAL ? NaN : v / 100))
 }
 
-export function toIntervals(flags: Uint8Array): [number, number][] {
+function toIntervals(flags: Uint8Array): [number, number][] {
   const out: [number, number][] = []
   for (let i = 0; i < flags.length; i++) {
     if (!flags[i]) continue
@@ -108,9 +108,20 @@ export function toIntervals(flags: Uint8Array): [number, number][] {
   return out
 }
 
-export function fromIntervals(moves: [number, number][], length: number): Uint8Array {
-  const out = new Uint8Array(length)
-  for (const [t, d] of moves) out.fill(1, Math.round(t * WAVE_FS), Math.min(length, Math.round((t + d) * WAVE_FS)))
+/** Breathing depth (peak-to-peak estimate, 2√2·std) per `winS`-second window; NaN where under half measured. */
+export function envelope(wave: Float32Array, winS: number, fs = WAVE_FS): Float32Array {
+  const per = Math.round(winS * fs)
+  const out = new Float32Array(Math.ceil(wave.length / per))
+  for (let k = 0; k < out.length; k++) {
+    let s = 0, s2 = 0, c = 0
+    for (let i = k * per; i < Math.min(wave.length, (k + 1) * per); i++) {
+      if (!Number.isFinite(wave[i])) continue
+      s += wave[i]
+      s2 += wave[i] * wave[i]
+      c++
+    }
+    out[k] = c < per / 2 ? NaN : 2 * Math.SQRT2 * Math.sqrt(Math.max(0, s2 / c - (s / c) ** 2))
+  }
   return out
 }
 

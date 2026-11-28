@@ -1,13 +1,13 @@
-import { session } from '../session.ts'
-import { cssVar, useCanvas } from './canvas.ts'
+import { live } from '../session.ts'
+import { theme, useCanvas } from './canvas.ts'
 
 const RANGE_M = 1.6
 
 /** Sonar fan: the phone at the bottom, motion echoes as glowing arcs, the tracked chest as a blip. */
 export function Scope({ metersPerBin }: { metersPerBin: number }) {
   const ref = useCanvas((ctx, w, h) => {
-    const s = session.get().sample
-    const accent = cssVar('--accent'), line = cssVar('--line'), muted = cssVar('--faint')
+    const s = live.get()
+    const { accent, line, faint: muted, text } = theme()
     const cx = w / 2, cy = h - 12, R = Math.min(h - 28, w / 2 - 8)
     const a0 = Math.PI * 1.15, a1 = Math.PI * 1.85
     const rOf = (m: number) => (m / RANGE_M) * R
@@ -45,7 +45,7 @@ export function Scope({ metersPerBin }: { metersPerBin: number }) {
         ctx.shadowBlur = 0
       }
     }
-    ctx.fillStyle = cssVar('--text')
+    ctx.fillStyle = text
     ctx.beginPath(); ctx.roundRect(cx - 7, cy - 4, 14, 8, 2); ctx.fill()
   }, [metersPerBin], true)
   return <canvas ref={ref} className="scope" role="img" aria-label="Sonar view showing where movement is detected" />

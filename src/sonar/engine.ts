@@ -3,11 +3,9 @@ import { makeBand, RangeProfiler, Tracker, txTable, type Sample } from './dsp.ts
 
 export type Engine = { stop(): Promise<void>; setGain(g: number): void; sampleRate: number }
 
-export class EngineError extends Error {}
-
 /** Must be called from a user gesture (tap) so audio is allowed to start. */
 export async function startEngine(onSample: (s: Sample) => void, gain: number): Promise<Engine> {
-  if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) throw new EngineError('This browser can’t run the sonar. Try Chrome or Safari.')
+  if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) throw new Error('This browser can’t run the sonar. Try Chrome or Safari.')
   const nav = navigator as Navigator & { audioSession?: { type: string } }
   // Safari: keep playing when the ringer switch is on silent, and allow recording.
   if (nav.audioSession) nav.audioSession.type = 'play-and-record'
@@ -19,14 +17,22 @@ export async function startEngine(onSample: (s: Sample) => void, gain: number): 
     })
   } catch {
     await ctx.close()
-    throw new EngineError('Microphone access is needed to hear the echoes. Allow it in your browser settings.')
+    throw new Error('Microphone access is needed to hear the echoes. Allow it in your browser settings.')
   }
-  if (ctx.sampleRate < 44100) {
+  const release = async () => {
     stream.getTracks().forEach((t) => t.stop())
     await ctx.close()
-    throw new EngineError('This device’s audio runs too slowly for ultrasonic sonar.')
   }
-  await ctx.audioWorklet.addModule('/sonar-worklet.js')
+  if (ctx.sampleRate < 44100) {
+    await release()
+    throw new Error('This device’s audio runs too slowly for ultrasonic sonar.')
+  }
+  try {
+    await ctx.audioWorklet.addModule('/sonar-worklet.js')
+  } catch {
+    await release()
+    throw new Error('Could not load the sonar. Check your connection and try again.')
+  }
   const band = makeBand(ctx.sampleRate)
   const node = new AudioWorkletNode(ctx, 'sonar', {
     numberOfInputs: 1,
@@ -49,8 +55,7 @@ export async function startEngine(onSample: (s: Sample) => void, gain: number): 
     setGain: (g) => node.port.postMessage({ gain: g }),
     async stop() {
       node.port.onmessage = null
-      stream.getTracks().forEach((t) => t.stop())
-      await ctx.close()
+      await release()
     },
   }
 }

@@ -5,11 +5,11 @@ export type InstallEvent = Event & { prompt: () => Promise<void> }
 /** Chrome's deferred install prompt, if the browser offered one. */
 export const installPrompt = createStore<InstallEvent | null>(null)
 
-export const notificationsSupported = () => 'Notification' in window && 'serviceWorker' in navigator
+const notificationsSupported = () => 'Notification' in window && 'serviceWorker' in navigator
 export const isStandalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
 export const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 
-export async function askPermission() {
+async function askPermission() {
   if (!notificationsSupported()) return 'denied' as NotificationPermission
   return Notification.permission === 'default' ? Notification.requestPermission() : Notification.permission
 }

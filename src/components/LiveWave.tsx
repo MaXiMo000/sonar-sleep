@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { onSample } from '../session.ts'
-import { cssVar, useCanvas } from './canvas.ts'
+import { live } from '../session.ts'
+import { theme, useCanvas } from './canvas.ts'
 
 const SECONDS = 30
 
@@ -9,7 +9,9 @@ export function LiveWave() {
   const buf = useRef<{ t: number; mm: number | null; moving: boolean }[]>([])
   useEffect(
     () =>
-      onSample((s) => {
+      live.subscribe(() => {
+        const s = live.get()
+        if (!s) return
         buf.current.push({ t: s.t, mm: s.mm, moving: s.moving })
         while (buf.current.length && buf.current[0].t < s.t - SECONDS) buf.current.shift()
       }),
@@ -18,7 +20,8 @@ export function LiveWave() {
   const ref = useCanvas((ctx, w, h) => {
     const pts = buf.current
     const mid = h / 2
-    ctx.strokeStyle = cssVar('--line')
+    const { line, accent, faint } = theme()
+    ctx.strokeStyle = line
     ctx.lineWidth = 1
     ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(w, mid); ctx.stroke()
     if (pts.length < 2) return
@@ -27,7 +30,6 @@ export function LiveWave() {
     for (const p of pts) if (p.mm !== null) peak = Math.max(peak, Math.abs(p.mm))
     const y = (mm: number) => mid - (mm / (peak * 1.15)) * (h / 2)
     const x = (t: number) => w - ((tEnd - t) / SECONDS) * w
-    const accent = cssVar('--accent')
     ctx.lineWidth = 2.5
     ctx.lineJoin = 'round'
     ctx.strokeStyle = accent
@@ -42,7 +44,7 @@ export function LiveWave() {
     }
     ctx.stroke()
     ctx.shadowBlur = 0
-    ctx.fillStyle = cssVar('--faint')
+    ctx.fillStyle = faint
     ctx.font = '11px Inter Variable, system-ui'
     ctx.fillText(`±${peak.toFixed(1)} mm`, 6, 14)
     ctx.fillText(`${SECONDS} s`, w - 30, h - 6)

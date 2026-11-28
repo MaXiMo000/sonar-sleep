@@ -1,36 +1,23 @@
-import type { NightEvent } from '../sonar/night.ts'
-import { WAVE_FS } from '../sonar/night.ts'
-import { cssVar, useCanvas } from './canvas.ts'
+import { useMemo } from 'react'
+import { envelope, type NightEvent } from '../sonar/night.ts'
+import { theme, useCanvas } from './canvas.ts'
 
 const WIN_S = 5 // one point per 5 s of breathing depth
 const ROW_S = 600 // one ridge per 10 minutes
 
-/** Breathing depth over 5 s windows (peak-to-peak estimate); NaN where not measured. */
-function envelope(wave: Float32Array) {
-  const per = WIN_S * WAVE_FS
-  const out = new Float32Array(Math.ceil(wave.length / per))
-  for (let k = 0; k < out.length; k++) {
-    let s = 0, s2 = 0, c = 0
-    for (let i = k * per; i < Math.min(wave.length, (k + 1) * per); i++) {
-      if (!Number.isFinite(wave[i])) continue
-      s += wave[i]; s2 += wave[i] * wave[i]; c++
-    }
-    out[k] = c < per / 2 ? NaN : 2 * Math.SQRT2 * Math.sqrt(Math.max(0, s2 / c - (s / c) ** 2))
-  }
-  return out
-}
-
 /** The night as stacked ridges of breathing depth, one per 10 minutes. Pauses show as amber dips. */
 export function Ridgeline({ wave, events, startedAt }: { wave: Float32Array; events: NightEvent[]; startedAt: string }) {
-  const env = envelope(wave)
   const perRow = ROW_S / WIN_S
-  const rows = Math.max(1, Math.ceil(env.length / perRow))
-  const ref = useCanvas((ctx, w, h) => {
-    const bg = cssVar('--surface'), accent = cssVar('--accent'), warn = cssVar('--warn'), faint = cssVar('--faint')
+  const { env, scale, flagged } = useMemo(() => {
+    const env = envelope(wave, WIN_S)
     const sorted = Array.from(env).filter(Number.isFinite).sort((a, b) => a - b)
-    const scale = sorted.length ? sorted[Math.floor(sorted.length * 0.95)] || 1 : 1
     const flagged = new Uint8Array(env.length)
     for (const e of events) flagged.fill(1, Math.floor(e.t / WIN_S), Math.ceil((e.t + e.dur) / WIN_S))
+    return { env, scale: sorted[Math.floor(sorted.length * 0.95)] || 1, flagged }
+  }, [wave, events])
+  const rows = Math.max(1, Math.ceil(env.length / perRow))
+  const ref = useCanvas((ctx, w, h) => {
+    const { surface: bg, accent, warn, faint } = theme()
     const left = 46, right = 4, top = 30
     const gap = (h - top - 8) / rows
     const amp = gap * 2.6
@@ -75,7 +62,7 @@ export function Ridgeline({ wave, events, startedAt }: { wave: Float32Array; eve
         ctx.fillText(hour.toLocaleTimeString([], { hour: 'numeric' }), 0, base + 3)
       }
     }
-  }, [wave, events, startedAt])
+  }, [env, scale, flagged, startedAt])
   return (
     <canvas
       ref={ref}

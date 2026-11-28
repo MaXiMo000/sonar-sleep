@@ -26,6 +26,35 @@ No wearable, no camera, no app store. It's an installable web app.
 
 Raw audio never leaves the device.
 
+## Project layout
+
+```
+src/
+  sonar/          signal processing, no UI (runs in the browser and in tests)
+    dsp.ts        chirp, dechirp + FFT range profiles, breathing tracker
+    night.ts      overnight recorder and analysis (events, rates, depth)
+    engine.ts     Web Audio plumbing: speaker, microphone, worklet
+  session.ts      the night in progress: engine, wake lock, checkpoints, alarm
+  lib/            app services: API + sync, IndexedDB, settings, notifications
+  components/     reusable UI and canvas charts
+  screens/        one file per screen (Tonight, Live, Night, Report, History, Settings)
+public/
+  sonar-worklet.js  audio thread: plays the chirp, returns aligned mic frames
+  sw.js             offline cache, push and notification clicks
+server/
+  main.ts         configuration and startup
+  app.ts          wires middleware and routes together
+  security.ts     headers, rate limits, CSRF checks
+  auth.ts         passkeys and sessions
+  nights.ts       night sync routes
+  push.ts         push subscriptions and bedtime reminders
+  db.ts           SQLite schema
+  schemas.ts      request validation
+test/             pipeline simulation and API security tests
+```
+
+Data flows one way: microphone frames → `RangeProfiler` → `Tracker` samples → `Recorder` (4 Hz trace) → `analyze` → a `Night`, stored in IndexedDB and optionally synced.
+
 ## Setup
 
 Requires Node.js 24 or newer.
@@ -55,7 +84,7 @@ docker build -t sonar-sleep .
 docker run -p 8787:8787 -v sonar-data:/data --env-file .env sonar-sleep
 ```
 
-Put it behind an HTTPS reverse proxy (Caddy, nginx, a platform load balancer) and set `ORIGIN` to the public URL. Without Docker, `npm run build && npm start` serves the app and API from one process.
+Put it behind an HTTPS reverse proxy (Caddy, nginx, a platform load balancer) and set `ORIGIN` to the public URL. `GET /api/health` returns `{"ok":true}` for load-balancer and container health checks. Without Docker, `npm run build && npm start` serves the app and API from one process.
 
 ## Using it
 

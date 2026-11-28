@@ -3,7 +3,7 @@ import { allNights, deleteLocalNight, putNight, type LocalNight } from './db.ts'
 import { createStore } from './store.ts'
 import type { Night } from '../sonar/night.ts'
 
-export class ApiError extends Error {
+class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
     super(message)
@@ -28,7 +28,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data as T
 }
 
-export type User = { id: string; name: string }
+type User = { id: string; name: string }
 export const account = createStore<{ user: User | null; pushKey: string | null; loaded: boolean; online: boolean }>({
   user: null,
   pushKey: null,

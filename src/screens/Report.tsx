@@ -4,9 +4,10 @@ import { Timeline } from '../components/Timeline.tsx'
 import { go, Header, Notice, Stat } from '../components/ui.tsx'
 import { removeNight } from '../lib/api.ts'
 import { getNight, type LocalNight } from '../lib/db.ts'
+import { downloadJson } from '../lib/download.ts'
 import { fmtClock, fmtDay, fmtDur, fmtSec } from '../lib/format.ts'
 import { decodeWave, severity, WAVE_FS, type NightEvent } from '../sonar/night.ts'
-import { cssVar, useCanvas } from '../components/canvas.ts'
+import { theme, useCanvas } from '../components/canvas.ts'
 
 function Snippet({ wave, e }: { wave: Float32Array; e: NightEvent }) {
   const pad = 30 * WAVE_FS
@@ -18,9 +19,10 @@ function Snippet({ wave, e }: { wave: Float32Array; e: NightEvent }) {
     for (const v of seg) if (Number.isFinite(v)) peak = Math.max(peak, Math.abs(v))
     const x = (i: number) => (i / (seg.length - 1)) * w
     const y = (v: number) => h / 2 - (v / peak) * (h / 2 - 4)
-    ctx.fillStyle = cssVar('--warn') + '26'
+    const { warn, accent } = theme()
+    ctx.fillStyle = warn + '26'
     ctx.fillRect(x(Math.round(e.t * WAVE_FS) - a), 0, x(e.dur * WAVE_FS), h)
-    ctx.strokeStyle = cssVar('--accent')
+    ctx.strokeStyle = accent
     ctx.lineWidth = 1.6
     ctx.beginPath()
     seg.forEach((v, i) => (Number.isFinite(v) ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), h / 2)))
@@ -47,14 +49,7 @@ export function Report({ id }: { id: string }) {
   const start = new Date(night.startedAt).getTime()
   const minutes = Math.ceil(wave.length / WAVE_FS / 60)
   const pauses = s.events.filter((e) => e.kind === 'pause').length
-  const exportJson = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(night)], { type: 'application/json' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `sonar-sleep-${night.startedAt.slice(0, 10)}.json`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
+  const exportJson = () => downloadJson(`sonar-sleep-${night.startedAt.slice(0, 10)}.json`, night)
   return (
     <main className="screen report">
       <Header title={fmtDay(night.startedAt)} back="#/history" />

@@ -4,6 +4,7 @@ import './styles.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App.tsx'
+import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { refreshAccount } from './lib/api.ts'
 import { allNights, putNight } from './lib/db.ts'
 import { installPrompt, type InstallEvent } from './lib/notify.ts'
@@ -27,6 +28,8 @@ addEventListener('online', () => void refreshAccount())
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 )

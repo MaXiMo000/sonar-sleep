@@ -11,9 +11,9 @@ export function makeBand(sampleRate: number, n = 1024): Band {
 }
 
 /** Range bins covering one full chirp period of delay. */
-export const binCount = (b: Band) => Math.floor(((b.f1 - b.f0) * b.n) / b.sampleRate)
+const binCount = (b: Band) => Math.floor(((b.f1 - b.f0) * b.n) / b.sampleRate)
 export const metersPerBin = (b: Band) => SPEED_OF_SOUND / (2 * (b.f1 - b.f0))
-export const wavelength = (b: Band) => SPEED_OF_SOUND / ((b.f0 + b.f1) / 2)
+const wavelength = (b: Band) => SPEED_OF_SOUND / ((b.f0 + b.f1) / 2)
 
 /** Chirp phase at time t (seconds) inside one period. */
 export function chirpPhase(b: Band, t: number): number {
@@ -149,7 +149,7 @@ export function autocorrPeak(x: ArrayLike<number>, lagMin: number, lagMax: numbe
 }
 
 /** Least-squares (Kasa) circle fit; null when the points do not pin down a circle. */
-export function fitCircle(xs: ArrayLike<number>, ys: ArrayLike<number>): { cx: number; cy: number; r: number } | null {
+function fitCircle(xs: ArrayLike<number>, ys: ArrayLike<number>): { cx: number; cy: number; r: number } | null {
   const n = xs.length
   if (n < 8) return null
   let mx = 0, my = 0

@@ -29,21 +29,3 @@ export const getNight = (id: string) => run<LocalNight | undefined>('readonly', 
 export const putNight = (n: LocalNight) => run<void>('readwrite', (s) => s.put(n))
 export const deleteLocalNight = (id: string) => run<void>('readwrite', (s) => s.delete(id))
 export const clearNights = () => run<void>('readwrite', (s) => s.clear())
-
-export type Settings = { wake: string; alarm: boolean; gain: number; reminder: string }
-const DEFAULTS: Settings = { wake: '07:00', alarm: true, gain: 0.6, reminder: '22:30' }
-
-export function loadSettings(): Settings {
-  try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('settings') ?? '{}') }
-  } catch {
-    return DEFAULTS
-  }
-}
-export function saveSettings(s: Settings) {
-  try {
-    localStorage.setItem('settings', JSON.stringify(s))
-  } catch {
-    // storage blocked (private mode); settings stay in memory
-  }
-}

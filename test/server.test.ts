@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { generateVAPIDKeys } from 'web-push'
-import { createApp, RateLimiter } from '../server/app.ts'
+import { createApp } from '../server/app.ts'
+import { RateLimiter } from '../server/security.ts'
 import { openDb } from '../server/db.ts'
 
 const ORIGIN = 'https://sleep.example.com'
@@ -106,6 +107,17 @@ test('passkey challenges are single-use and verified', async () => {
   assert.equal((await req('/api/auth/register/verify', { method: 'POST', body: fake, cookie: chal })).status, 400)
   // the same challenge cannot be replayed
   assert.equal((await req('/api/auth/register/verify', { method: 'POST', body: fake, cookie: chal })).status, 400)
+})
+
+test('health check and unknown API paths', async () => {
+  const { req } = setup()
+  assert.equal((await req('/api/health')).status, 200)
+  assert.equal((await req('/api/nope')).status, 404)
+})
+
+test('push routes need a session', async () => {
+  const { req } = setup()
+  assert.equal((await req('/api/push/test', { method: 'POST', body: '{}' })).status, 401)
 })
 
 test('rate limiter caps a window', () => {
