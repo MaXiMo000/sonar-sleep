@@ -1,0 +1,51 @@
+import { useEffect, useRef } from 'react'
+import { onSample } from '../session.ts'
+import { cssVar, useCanvas } from './canvas.ts'
+
+const SECONDS = 30
+
+/** Scrolling chest-displacement trace from the live tracker. */
+export function LiveWave() {
+  const buf = useRef<{ t: number; mm: number | null; moving: boolean }[]>([])
+  useEffect(
+    () =>
+      onSample((s) => {
+        buf.current.push({ t: s.t, mm: s.mm, moving: s.moving })
+        while (buf.current.length && buf.current[0].t < s.t - SECONDS) buf.current.shift()
+      }),
+    [],
+  )
+  const ref = useCanvas((ctx, w, h) => {
+    const pts = buf.current
+    const mid = h / 2
+    ctx.strokeStyle = cssVar('--line')
+    ctx.lineWidth = 1
+    ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(w, mid); ctx.stroke()
+    if (pts.length < 2) return
+    const tEnd = pts[pts.length - 1].t
+    let peak = 3
+    for (const p of pts) if (p.mm !== null) peak = Math.max(peak, Math.abs(p.mm))
+    const y = (mm: number) => mid - (mm / (peak * 1.15)) * (h / 2)
+    const x = (t: number) => w - ((tEnd - t) / SECONDS) * w
+    const accent = cssVar('--accent')
+    ctx.lineWidth = 2.5
+    ctx.lineJoin = 'round'
+    ctx.strokeStyle = accent
+    ctx.shadowColor = accent
+    ctx.shadowBlur = 10
+    ctx.beginPath()
+    let pen = false
+    for (const p of pts) {
+      if (p.mm === null) { pen = false; continue }
+      if (!pen) ctx.moveTo(x(p.t), y(p.mm)); else ctx.lineTo(x(p.t), y(p.mm))
+      pen = true
+    }
+    ctx.stroke()
+    ctx.shadowBlur = 0
+    ctx.fillStyle = cssVar('--faint')
+    ctx.font = '11px Inter Variable, system-ui'
+    ctx.fillText(`±${peak.toFixed(1)} mm`, 6, 14)
+    ctx.fillText(`${SECONDS} s`, w - 30, h - 6)
+  }, [], true)
+  return <canvas ref={ref} className="livewave" role="img" aria-label="Live breathing waveform" />
+}
