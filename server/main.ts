@@ -8,8 +8,10 @@ import { startReminders } from './push.ts'
 
 const env = process.env
 const port = Number(env.PORT ?? 8787)
-if (env.NODE_ENV === 'production' && !env.ORIGIN) throw new Error('Set ORIGIN to the public URL of the app, e.g. https://sleep.example.com')
-const origin = env.ORIGIN ?? 'http://localhost:5173'
+// On Render, the service's own https://…onrender.com address is the default.
+const configured = env.ORIGIN || env.RENDER_EXTERNAL_URL
+if (env.NODE_ENV === 'production' && !configured) throw new Error('Set ORIGIN to the public URL of the app, e.g. https://sleep.example.com')
+const origin = (configured ?? 'http://localhost:5173').replace(/\/$/, '')
 if (!/^https?:\/\/[^/]+$/.test(origin)) throw new Error('ORIGIN must be scheme://host[:port] with no path')
 if (!origin.startsWith('https://') && !/^http:\/\/localhost(:\d+)?$/.test(origin)) throw new Error('ORIGIN must use https outside localhost')
 

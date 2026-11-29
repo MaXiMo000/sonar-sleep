@@ -79,7 +79,7 @@ Copy `.env.example` to `.env` and fill it in. The server reads `.env` on start. 
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `ORIGIN` | Yes in production | Public address of the app, e.g. `https://sleep.example.com` (no trailing slash). Passkeys and Google sign-in are bound to it. Must be HTTPS outside localhost. For local development use `http://localhost:5173`. |
+| `ORIGIN` | Yes in production (not on Render) | Public address of the app, e.g. `https://sleep.example.com`. Passkeys and Google sign-in are bound to it. Must be HTTPS outside localhost. For local development use `http://localhost:5173`. On Render it defaults to the service's onrender.com address. |
 | `PORT` | No | Server port (default `8787`). |
 | `DATA_DIR` | No | Folder for the SQLite database (default `./data`). |
 | `TRUST_PROXY` | No | `1` when running behind a reverse proxy that sets `X-Forwarded-For`, so rate limits see real client addresses. |
@@ -139,12 +139,38 @@ You need a Google account and about ten minutes. Google's console names change f
 
 ## Deploy
 
+### On Render (recommended)
+
+The repo includes a [Render Blueprint](https://render.com/docs/infrastructure-as-code) (`render.yaml`). It sets up one Docker web service with a 1 GB persistent disk for the database, HTTPS, health checks and automatic deploys from `main`.
+
+1. Sign in to [Render](https://dashboard.render.com/) with GitHub.
+2. Click **New → Blueprint** and pick this repository. Render reads `render.yaml` and shows the `sonar-sleep` service.
+3. Fill in the values it asks for:
+   - **`ORIGIN`:** leave empty for now. The app uses its `https://<name>.onrender.com` address automatically.
+   - **`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`:** from Google Cloud, or leave empty to turn Google sign-in off.
+   - **`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`:** from `npm run vapid` on your computer, or leave empty to turn reminders off.
+   - **`VAPID_SUBJECT`:** `mailto:you@example.com`.
+4. Click **Apply**. The first build takes a few minutes. Your address appears at the top of the service page, normally `https://sonar-sleep.onrender.com`. Render adds a short suffix if that name is taken.
+5. If you use Google sign-in, add the address in Google Cloud under **Clients → your client**:
+   - **Authorized JavaScript origins:** `https://sonar-sleep.onrender.com`
+   - **Authorized redirect URIs:** `https://sonar-sleep.onrender.com/api/auth/google/callback`
+
+Things to know:
+
+- **Plan:** a persistent disk needs a paid instance, so the blueprint uses Starter, the smallest one. On the Free plan the database would be wiped on every deploy or restart. See [Render pricing](https://render.com/pricing).
+- **One instance:** the database is SQLite on the disk, so run one instance. That's plenty for thousands of users, because all the audio work happens on phones.
+- **Region:** the blueprint uses Singapore. Change `region` in `render.yaml` to `oregon`, `ohio`, `virginia` or `frankfurt` before the first deploy if most users are elsewhere.
+- **Custom domain:** add it under the service's **Settings → Custom Domains**. Then set `ORIGIN` to `https://your-domain` and update the two Google URLs. Choose the final domain early: passkeys belong to a domain, so a passkey made on the onrender.com address won't work on a new domain. Google sign-in keeps working.
+- **Backups:** Render snapshots disks daily. You can also download your nights at any time from Settings → Export all nights.
+
+### Anywhere else with Docker
+
 ```bash
 docker build -t sonar-sleep .
 docker run -p 8787:8787 -v sonar-data:/data --env-file .env sonar-sleep
 ```
 
-Put it behind an HTTPS reverse proxy (Caddy, nginx, a platform load balancer) and set `ORIGIN` to the public URL. `GET /api/health` returns `{"ok":true}` for load-balancer and container health checks. Without Docker, `npm run build && npm start` serves the app and API from one process.
+Put it behind an HTTPS reverse proxy (Caddy, nginx, a platform load balancer) and set `ORIGIN` to the public URL. `GET /api/health` returns `{"ok":true}` for health checks. The container starts as root only to hand the data folder to an unprivileged user, then runs the app as that user. Without Docker, `npm run build && npm start` serves the app and API from one process.
 
 ## Using it
 

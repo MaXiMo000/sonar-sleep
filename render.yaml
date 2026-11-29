@@ -1,0 +1,33 @@
+# Render Blueprint: New → Blueprint → pick this repo. See README "Deploy on Render".
+services:
+  - type: web
+    name: sonar-sleep
+    runtime: docker
+    # Persistent disks need a paid instance; Starter is the smallest.
+    plan: starter
+    region: singapore
+    healthCheckPath: /api/health
+    autoDeploy: true
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      # Render puts the app behind its proxy; trust it for client addresses.
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DATA_DIR
+        value: /data
+      # ORIGIN defaults to the service's onrender.com URL. Set it when you add a custom domain.
+      - key: ORIGIN
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false
