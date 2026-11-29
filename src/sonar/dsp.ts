@@ -6,8 +6,9 @@ export const SPEED_OF_SOUND = 343
 
 export type Band = { sampleRate: number; n: number; f0: number; f1: number }
 
-export function makeBand(sampleRate: number, n = 1024): Band {
-  return { sampleRate, n, f0: 18000, f1: Math.min(22000, sampleRate / 2 - 1000) }
+/** A 4 kHz sweep starting at f0 (18 kHz is inaudible to most adults), kept below Nyquist. */
+export function makeBand(sampleRate: number, n = 1024, f0 = 18000): Band {
+  return { sampleRate, n, f0, f1: Math.min(f0 + 4000, sampleRate / 2 - 1000) }
 }
 
 /** Range bins covering one full chirp period of delay. */
@@ -84,7 +85,7 @@ export function fft(re: Float64Array, im: Float64Array): void {
  * (circularly, since the chirp repeats) and the aliased sum term lands in
  * the negative bins we ignore.
  */
-export class RangeProfiler {
+class RangeProfiler {
   readonly band: Band
   readonly k: number
   private refRe: Float64Array
@@ -117,6 +118,27 @@ export class RangeProfiler {
     fft(re, im)
     return { re: re.slice(0, this.k), im: im.slice(0, this.k) }
   }
+}
+
+/**
+ * Loudness of a raw audio frame in 1 kHz bands from `fromHz` up to `toHz`, in
+ * dB relative to full scale. Shows how much of the chirp a phone's speaker and
+ * microphone actually pass.
+ */
+export function bandLevels(frame: Float32Array, sampleRate: number, fromHz = 15000, toHz = 24000): { hz: number; db: number }[] {
+  const n = frame.length
+  const re = new Float64Array(n), im = new Float64Array(n)
+  for (let i = 0; i < n; i++) re[i] = frame[i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n))
+  fft(re, im)
+  const out: { hz: number; db: number }[] = []
+  for (let hz = fromHz; hz < Math.min(toHz, sampleRate / 2); hz += 1000) {
+    let p = 0
+    const a = Math.round((hz * n) / sampleRate), b = Math.round(((hz + 1000) * n) / sampleRate)
+    for (let k = a; k < b; k++) p += re[k] * re[k] + im[k] * im[k]
+    // A full-scale sine through a Hann window carries 3n²/32 in its positive-frequency bins: that is 0 dB.
+    out.push({ hz, db: Math.round(10 * Math.log10(p / ((3 * n * n) / 32) + 1e-12)) })
+  }
+  return out
 }
 
 /**
@@ -206,6 +228,10 @@ export type Sample = {
   moving: boolean
   /** Strength of the speaker-to-mic path; near zero means the chirp is not playing. */
   echo: number
+  /** Typical background level across the range bins (same units as echo). */
+  noise: number
+  /** Audio-stack jumps (dropped or inserted blocks) absorbed so far. */
+  glitches: number
   /** Motion energy per range bin starting at the phone, normalised to 0..1. */
   profile: Float32Array
   /** Index into profile of the tracked bin, or -1. */
@@ -213,8 +239,18 @@ export type Sample = {
 }
 
 const MAX_RANGE_M = 1.6
+/** Bin where the direct path is held, leaving room to see it peak on both sides. */
+const DIRECT_BIN = 2
 
-/** Slow-time tracker: finds the breathing reflector and follows its phase. */
+/**
+ * Slow-time tracker: finds the breathing reflector and follows its phase.
+ *
+ * Incoming audio is cut into frames that start where the direct
+ * speaker-to-mic sound arrives, not where the speaker started playing. Every
+ * echo then sits at a fixed delay from the frame start, so dropped or inserted
+ * audio blocks and speaker/mic clock drift (common on phones) change nothing
+ * the tracker sees. The cut point follows the direct path sample by sample.
+ */
 export class Tracker {
   readonly fs: number
   private band: Band
@@ -223,27 +259,35 @@ export class Tracker {
   private lambdaMm: number
   private maxOff: number
   private w: number
+  private samplesPerBin: number
+  private profiler: RangeProfiler
+  // incoming audio stream and where the next frame starts (absolute sample indices)
+  private ring: Float32Array
+  private received = 0
+  private cut = 0
+  private frame: Float32Array
+  private glitches = -1 // the first lock-on is not a glitch
+  private afterGlitch = false
   // averaging of fast-time frames
   private accRe: Float64Array
   private accIm: Float64Array
   private accN = 0
-  // per-bin history ring (k bins × w samples)
+  private echo = 0
+  private noise = 0
+  // per-offset history ring (offsets × w samples)
   private hRe: Float64Array
   private hIm: Float64Array
   private pos = 0
   private filled = 0
   private n = 0
-  private magEma: Float64Array
   private motionEma: Float64Array
   private prevRe: Float64Array
   private prevIm: Float64Array
-  private direct = 0
-  private switchAt = 0
   // movement detection
   private mHist: Float64Array
   private mMedian = 0
   private movingUntil = -1
-  // tracked bin state
+  // tracked offset state
   private sel = -1
   private center: { cx: number; cy: number } | null = null
   private lastAngle = 0
@@ -259,89 +303,120 @@ export class Tracker {
     this.decim = decim
     this.fs = band.sampleRate / band.n / decim
     this.lambdaMm = wavelength(band) * 1000
-    this.maxOff = Math.min(this.k - 1, Math.round(MAX_RANGE_M / metersPerBin(band)))
+    this.maxOff = Math.min(this.k - DIRECT_BIN - 1, Math.round(MAX_RANGE_M / metersPerBin(band)))
     this.w = Math.round(this.fs * 30)
-    this.accRe = new Float64Array(this.k)
-    this.accIm = new Float64Array(this.k)
-    this.hRe = new Float64Array(this.k * this.w)
-    this.hIm = new Float64Array(this.k * this.w)
-    this.magEma = new Float64Array(this.k)
-    this.motionEma = new Float64Array(this.k)
-    this.prevRe = new Float64Array(this.k)
-    this.prevIm = new Float64Array(this.k)
+    this.samplesPerBin = band.sampleRate / (band.f1 - band.f0)
+    this.profiler = new RangeProfiler(band)
+    this.ring = new Float32Array(band.n * 4)
+    this.frame = new Float32Array(band.n)
+    const offs = this.maxOff + 1
+    this.accRe = new Float64Array(offs)
+    this.accIm = new Float64Array(offs)
+    this.hRe = new Float64Array(offs * this.w)
+    this.hIm = new Float64Array(offs * this.w)
+    this.motionEma = new Float64Array(offs)
+    this.prevRe = new Float64Array(offs)
+    this.prevIm = new Float64Array(offs)
     this.mHist = new Float64Array(Math.round(this.fs * 60))
     this.raw = new Float64Array(Math.round(this.fs * 8))
     this.mmHist = new Float64Array(this.w)
   }
 
-  private bin(off: number) {
-    return (this.direct + off) % this.k
-  }
-
-  /** Last `len` samples of a bin, oldest first. */
-  private series(bin: number, len: number) {
+  /** Last `len` samples of an offset, oldest first. */
+  private series(off: number, len: number) {
     const xs = new Float64Array(len), ys = new Float64Array(len)
     for (let i = 0; i < len; i++) {
       const p = (this.pos - len + i + this.w) % this.w
-      xs[i] = this.hRe[bin * this.w + p]
-      ys[i] = this.hIm[bin * this.w + p]
+      xs[i] = this.hRe[off * this.w + p]
+      ys[i] = this.hIm[off * this.w + p]
     }
     return { xs, ys }
   }
 
-  push(re: Float64Array, im: Float64Array): Sample | null {
-    for (let b = 0; b < this.k; b++) { this.accRe[b] += re[b]; this.accIm[b] += im[b] }
+  /**
+   * Feeds received audio (any block size, in order). Returns the newest
+   * slow-time sample this block produced, or null if it produced none.
+   */
+  push(block: Float32Array): Sample | null {
+    const size = this.ring.length
+    const n = this.band.n
+    for (let i = 0; i < block.length; i++) this.ring[(this.received + i) % size] = block[i]
+    this.received += block.length
+    // Fell too far behind (e.g. the page was paused): resume from the newest audio.
+    if (this.received - this.cut > size - n) this.cut = this.received - n
+    let out: Sample | null = null
+    while (this.received - this.cut >= n) {
+      for (let i = 0; i < n; i++) this.frame[i] = this.ring[(this.cut + i) % size]
+      out = this.processFrame(this.frame) ?? out
+    }
+    return out
+  }
+
+  /** One frame: move the next cut to follow the direct path, then average the echoes behind it. */
+  private processFrame(frame: Float32Array): Sample | null {
+    const { re, im } = this.profiler.process(frame)
+    const k = this.k
+    const mag = new Float64Array(k)
+    let d = 0
+    for (let b = 0; b < k; b++) {
+      mag[b] = Math.hypot(re[b], im[b])
+      if (mag[b] > mag[d]) d = b
+    }
+    const l = mag[(d - 1 + k) % k], c = mag[d], r = mag[(d + 1) % k]
+    const den = l - 2 * c + r
+    let at = d + (den < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (l - r)) / den)) : 0)
+    if (at > k / 2 + DIRECT_BIN) at -= k // a direct path just before the cut shows up at the top
+    // How many samples the direct path sits from where it should; under ¾ of a sample is left alone.
+    const err = (at - DIRECT_BIN) * this.samplesPerBin
+    const step = Math.abs(err) >= 0.75 ? Math.round(err) : 0
+    this.cut += this.band.n + step
+    if (Math.abs(step) > 3) {
+      // The audio jumped (or this is the first lock-on): this frame straddles it, so drop it.
+      this.glitches++
+      this.afterGlitch = true
+      this.accRe.fill(0); this.accIm.fill(0); this.accN = 0
+      return null
+    }
+    // Echoes relative to the direct path's phase.
+    const ur = re[d] / (c || 1), ui = im[d] / (c || 1)
+    for (let off = 0; off <= this.maxOff; off++) {
+      const b = DIRECT_BIN + off
+      this.accRe[off] += re[b] * ur + im[b] * ui
+      this.accIm[off] += im[b] * ur - re[b] * ui
+    }
+    this.echo += 0.01 * (c - this.echo)
+    const sorted = Array.from(mag).sort((a, b) => a - b)
+    this.noise += 0.01 * (sorted[k >> 1] - this.noise)
     if (++this.accN < this.decim) return null
+    return this.slowSample()
+  }
+
+  /** Turns the averaged frames into one slow-time sample. */
+  private slowSample(): Sample {
     const zr = this.accRe.map((v) => v / this.decim)
     const zi = this.accIm.map((v) => v / this.decim)
     this.accRe.fill(0); this.accIm.fill(0); this.accN = 0
     const fs = this.fs
     const i = this.n++
 
-    // Direct (speaker-to-mic) path = strongest bin. Clock drift walks it across
-    // bins; the margin stops near-equal neighbours from trading places on noise.
-    let d = 0
-    for (let b = 0; b < this.k; b++) {
-      this.magEma[b] += 0.05 * (Math.hypot(zr[b], zi[b]) - this.magEma[b])
-      if (this.magEma[b] > this.magEma[d]) d = b
-    }
-    const switched = d !== this.direct && this.magEma[d] > 1.3 * this.magEma[this.direct]
-    if (switched) {
-      // Every echo moved with it, so the tracked offset still points at the chest.
-      this.direct = d
-      this.switchAt = i
-      this.center = null
-    }
-    const echo = this.magEma[this.direct]
-
-    // Measure every echo's phase relative to the direct path. Clock drift and
-    // jitter rotate all echoes together, so this cancels most of it.
-    // shortcut: a small rotation that grows with range remains, so tracking
-    // holds up to ~0.5 ppm of speaker/mic clock drift (built-in hardware shares
-    // one clock, 0 ppm); for external audio, estimate the drift from the direct
-    // path's bin motion and resample the frames.
-    const dm = Math.hypot(zr[this.direct], zi[this.direct]) || 1
-    const ur = zr[this.direct] / dm, ui = zi[this.direct] / dm
-    for (let b = 0; b < this.k; b++) {
-      const r = zr[b] * ur + zi[b] * ui
-      zi[b] = zi[b] * ur - zr[b] * ui
-      zr[b] = r
-      this.hRe[b * this.w + this.pos] = zr[b]
-      this.hIm[b * this.w + this.pos] = zi[b]
+    for (let off = 0; off <= this.maxOff; off++) {
+      this.hRe[off * this.w + this.pos] = zr[off]
+      this.hIm[off * this.w + this.pos] = zi[off]
     }
     this.pos = (this.pos + 1) % this.w
     this.filled = Math.min(this.w, this.filled + 1)
-    // Samples since the reference last changed; older history is not comparable.
-    const steady = Math.min(this.filled, i - this.switchAt + 1)
-    if (switched) { this.prevRe.set(zr); this.prevIm.set(zi) }
 
-    // Movement: sudden broadband change across the candidate bins.
+    // A glitch is not body movement: compare against this sample instead of the one before it.
+    if (this.afterGlitch) {
+      this.prevRe.set(zr); this.prevIm.set(zi)
+      this.afterGlitch = false
+    }
+    // Movement: sudden broadband change across the candidate offsets.
     let m = 0
     for (let off = 2; off <= this.maxOff; off++) {
-      const b = this.bin(off)
-      const dm = (zr[b] - this.prevRe[b]) ** 2 + (zi[b] - this.prevIm[b]) ** 2
+      const dm = (zr[off] - this.prevRe[off]) ** 2 + (zi[off] - this.prevIm[off]) ** 2
       m += dm
-      this.motionEma[b] += 0.1 * (Math.sqrt(dm) - this.motionEma[b])
+      this.motionEma[off] += 0.1 * (Math.sqrt(dm) - this.motionEma[off])
     }
     this.prevRe.set(zr); this.prevIm.set(zi)
     this.mHist[i % this.mHist.length] = m
@@ -349,19 +424,18 @@ export class Tracker {
       const h = Array.from(this.mHist.subarray(0, Math.min(i + 1, this.mHist.length))).sort((a, b) => a - b)
       this.mMedian = h[h.length >> 1]
     }
-    if (i > fs * 5 && i > 1 && m > 40 * this.mMedian && this.mMedian > 0) {
+    if (i > fs * 5 && m > 40 * this.mMedian && this.mMedian > 0) {
       this.movingUntil = i + Math.round(fs * 3)
       this.center = null // the scene changed; refit
     }
     const moving = i <= this.movingUntil
 
-    if (steady >= fs * 10 && (i % Math.round(fs * 3) === 0 || this.sel < 0)) this.select(steady)
-    if (this.sel >= 0 && !moving && steady >= fs * 6 && (i % Math.round(fs * 3) === 0 || !this.center)) this.refit(steady)
+    if (this.filled >= fs * 10 && (i % Math.round(fs * 3) === 0 || this.sel < 0)) this.select()
+    if (this.sel >= 0 && !moving && (i % Math.round(fs * 3) === 0 || !this.center)) this.refit()
 
     let mm: number | null = null
     if (this.sel >= 0 && this.center) {
-      const b = this.bin(this.sel)
-      const ang = Math.atan2(zi[b] - this.center.cy, zr[b] - this.center.cx)
+      const ang = Math.atan2(zi[this.sel] - this.center.cy, zr[this.sel] - this.center.cx)
       let da = ang - this.lastAngle
       da -= 2 * Math.PI * Math.round(da / (2 * Math.PI))
       this.lastAngle = ang
@@ -384,8 +458,8 @@ export class Tracker {
 
     const profile = new Float32Array(this.maxOff + 1)
     let peak = 0
-    for (let off = 2; off <= this.maxOff; off++) peak = Math.max(peak, this.motionEma[this.bin(off)])
-    if (peak > 0) for (let off = 2; off <= this.maxOff; off++) profile[off] = this.motionEma[this.bin(off)] / peak
+    for (let off = 2; off <= this.maxOff; off++) peak = Math.max(peak, this.motionEma[off])
+    if (peak > 0) for (let off = 2; off <= this.maxOff; off++) profile[off] = this.motionEma[off] / peak
 
     return {
       t: i / fs,
@@ -394,18 +468,20 @@ export class Tracker {
       quality: this.quality,
       distance: this.sel >= 0 ? this.sel * metersPerBin(this.band) : null,
       moving,
-      echo,
+      echo: this.echo,
+      noise: this.noise,
+      glitches: Math.max(0, this.glitches),
       profile,
       tracked: this.sel,
     }
   }
 
-  /** Picks the range bin with the strongest periodic motion in the breathing band. */
-  private select(steady: number) {
-    const len = Math.min(steady, Math.round(this.fs * 20))
+  /** Picks the offset with the strongest periodic motion in the breathing band. */
+  private select() {
+    const len = Math.min(this.filled, Math.round(this.fs * 20))
     let best = -1, bestScore = 0, curScore = 0
     for (let off = 2; off <= this.maxOff; off++) {
-      const { xs, ys } = this.series(this.bin(off), len)
+      const { xs, ys } = this.series(off, len)
       let mx = 0, my = 0
       for (let j = 0; j < len; j++) { mx += xs[j]; my += ys[j] }
       mx /= len; my /= len
@@ -430,15 +506,13 @@ export class Tracker {
     }
   }
 
-  private refit(steady: number) {
-    const len = Math.min(steady, Math.round(this.fs * 20))
-    const b = this.bin(this.sel)
-    const { xs, ys } = this.series(b, len)
+  private refit() {
+    const len = Math.min(this.filled, Math.round(this.fs * 20))
+    const { xs, ys } = this.series(this.sel, len)
     const c = fitCircle(xs, ys)
     if (!c) return
     this.center = { cx: c.cx, cy: c.cy }
     // Keep the displacement continuous across a new centre.
-    const last = (this.pos - 1 + this.w) % this.w
-    this.lastAngle = Math.atan2(this.hIm[b * this.w + last] - c.cy, this.hRe[b * this.w + last] - c.cx)
+    this.lastAngle = Math.atan2(ys[len - 1] - c.cy, xs[len - 1] - c.cx)
   }
 }

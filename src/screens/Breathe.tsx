@@ -54,7 +54,7 @@ export function Breathe() {
           target.push(guide(pattern, elapsed()).level)
           peak = Math.max(1.5, peak * 0.998, Math.abs(s.mm))
           if (userRing.current) userRing.current.style.transform = `scale(${0.55 + 0.45 * (0.5 + s.mm / (2 * peak))})`
-        }, settings.get().gain)
+        }, settings.get())
         setSonarOn(true)
         setSonarNote('Finding your breathing… keep still, facing the phone.')
       } catch (e) {

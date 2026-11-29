@@ -3,7 +3,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chirpPhase, fft, makeBand, RangeProfiler, SPEED_OF_SOUND, taper, Tracker, type Sample } from '../src/sonar/dsp.ts'
+import { bandLevels, chirpPhase, fft, makeBand, SPEED_OF_SOUND, taper, Tracker, type Sample } from '../src/sonar/dsp.ts'
 import { analyze, decodeWave, encodeWave, Recorder, WAVE_FS, withSummary } from '../src/sonar/night.ts'
 
 test('fft matches a direct DFT', () => {
@@ -23,6 +23,14 @@ test('fft matches a direct DFT', () => {
   }
 })
 
+test('band levels show where a tone sits', () => {
+  const tone = Float32Array.from({ length: 1024 }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 20500 * i) / 48000))
+  const levels = bandLevels(tone, 48000)
+  const loudest = levels.reduce((a, b) => (b.db > a.db ? b : a))
+  assert.equal(loudest.hz, 20000)
+  assert.ok(loudest.db > -10 && levels.find((l) => l.hz === 16000)!.db < loudest.db - 40)
+})
+
 test('wave encoding round-trips with gaps', () => {
   const w = Float32Array.from([0, 1.23, -4.56, NaN, 7.89])
   const back = decodeWave(encodeWave(w))
@@ -31,21 +39,31 @@ test('wave encoding round-trips with gaps', () => {
   assert.ok(Math.abs(back[2] + 4.56) < 0.006)
 })
 
-function simulate(seconds: number, apnea: [number, number] | null, latencySamples = 3721, driftPpm = 0) {
+type SimOptions = {
+  /** Output→input delay of the audio stack, in samples. */
+  latency?: number
+  /** Speaker/mic clock mismatch, which makes the delay creep. */
+  driftPpm?: number
+  /** Every this many seconds the mic loses one 128-sample block (an Android-style glitch). */
+  dropEveryS?: number
+  f0?: number
+}
+
+function simulate(seconds: number, apnea: [number, number] | null, { latency: latencySamples = 3721, driftPpm = 0, dropEveryS = 0, f0 }: SimOptions = {}) {
   const sr = 48000
-  const band = makeBand(sr)
+  const band = makeBand(sr, 1024, f0)
   const T = band.n / sr
   const tx = (time: number) => {
     const tm = ((time % T) + T) % T
     return taper(band, tm) * Math.cos(chirpPhase(band, tm))
   }
   // unknown output→input delay of the audio stack; mismatched clocks make it creep
-  const latencyAt = (t: number) => latencySamples / sr + t * driftPpm * 1e-6
+  const latencyAt = (t: number) =>
+    latencySamples / sr + t * driftPpm * 1e-6 - (dropEveryS ? Math.floor(t / dropEveryS) * 128 : 0) / sr
   const chest = (t: number) => {
     const still = apnea && t >= apnea[0] && t < apnea[1]
     return 0.8 + (still ? 0 : 0.004 * Math.sin(2 * Math.PI * 0.25 * t))
   }
-  const profiler = new RangeProfiler(band)
   const tracker = new Tracker(band)
   const rec = new Recorder(0)
   const samples: Sample[] = []
@@ -63,8 +81,7 @@ function simulate(seconds: number, apnea: [number, number] | null, latencySample
         0.01 * tx(t - latency - (2 * chest(t)) / SPEED_OF_SOUND) +
         noise()
     }
-    const { re, im } = profiler.process(frame)
-    const s = tracker.push(re, im)
+    const s = tracker.push(frame)
     if (s) { samples.push(s); rec.add(s.t * 1000, s) }
   }
   return { samples, rec }
@@ -98,11 +115,19 @@ test('tracks breathing rate, distance and a 25 s pause', () => {
   assert.equal(recovered.rate?.avg, s.rate?.avg)
 })
 
-test('keeps tracking under slight speaker/mic clock drift', () => {
-  // 0.5 ppm moves every echo by ~1.5 samples over the run. Before echoes were
-  // referenced to the direct path this scored 0%.
-  const { samples } = simulate(150, null, 3721, 0.5)
-  const late = samples.filter((s) => s.t > 40)
-  const good = late.filter((s) => s.mm !== null && s.rate !== null && Math.abs(s.rate - 15) < 1).length
-  assert.ok(good / late.length > 0.8, `tracked ${good}/${late.length}`)
+const trackedShare = (samples: Sample[], after: number) => {
+  const late = samples.filter((s) => s.t > after)
+  return late.filter((s) => s.mm !== null && s.rate !== null && Math.abs(s.rate - 15) < 1).length / late.length
+}
+
+// Phones drop audio blocks and run speaker and mic on slightly different clocks.
+// Before frames were cut at the direct path, both of these scored 0%.
+test('keeps tracking through dropped audio blocks', () => {
+  const share = trackedShare(simulate(120, null, { dropEveryS: 3 }).samples, 40)
+  assert.ok(share > 0.9, `tracked ${share.toFixed(2)}`)
+})
+
+test('keeps tracking under speaker/mic clock drift', () => {
+  const share = trackedShare(simulate(120, null, { driftPpm: 10 }).samples, 40)
+  assert.ok(share > 0.9, `tracked ${share.toFixed(2)}`)
 })

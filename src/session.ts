@@ -3,11 +3,11 @@
 import { account, nightsChanged, sync } from './lib/api.ts'
 import { deleteLocalNight, putNight } from './lib/db.ts'
 import { notifyLocal } from './lib/notify.ts'
-import { settings } from './lib/settings.ts'
+import { settings, updateSettings } from './lib/settings.ts'
 import { createStore } from './lib/store.ts'
 import { keepAwake } from './lib/wakeLock.ts'
-import { makeBand, metersPerBin, type Sample } from './sonar/dsp.ts'
-import { playChime, startEngine, type Engine } from './sonar/engine.ts'
+import { metersPerBin, type Sample } from './sonar/dsp.ts'
+import { playChime, startEngine, type Engine, type SonarBand } from './sonar/engine.ts'
 import { Recorder } from './sonar/night.ts'
 
 type Status = 'idle' | 'starting' | 'running' | 'error'
@@ -20,9 +20,11 @@ export const session = createStore<{
   alarmAt: number | null
   /** Id of the night the alarm just ended, to greet the sleeper. */
   morning: string | null
-  /** Metres per range bin for the running sample rate. */
+  /** Metres per range bin for the running band. */
   mpb: number
-}>({ status: 'idle', error: null, startedAt: null, alarmAt: null, morning: null, mpb: 0.043 })
+  /** What the running sonar is using, for the signal details panel. */
+  sonar: { sampleRate: number; f0: number; f1: number; mic: Engine['mic'] } | null
+}>({ status: 'idle', error: null, startedAt: null, alarmAt: null, morning: null, mpb: 0.043, sonar: null })
 
 /** Latest tracker sample (~9 per second). Only live views subscribe to it. */
 export const live = createStore<Sample | null>(null)
@@ -52,18 +54,43 @@ async function checkpoint() {
   await putNight({ ...recorder.toNight(nightId, Date.now(), false), partial: true })
 }
 
+/** Starts the sonar with the current settings and publishes what it is using. */
+async function openSonar() {
+  const { gain, band } = settings.get()
+  engine = await startEngine((sample) => {
+    recorder?.add(Date.now(), sample)
+    live.set(sample)
+  }, { gain, band })
+  const b = engine.band
+  session.set((s) => ({ ...s, mpb: metersPerBin(b), sonar: { sampleRate: b.sampleRate, f0: b.f0, f1: b.f1, mic: engine!.mic } }))
+}
+
+/** Received loudness per 1 kHz band from the running sonar (empty when stopped). */
+export const sonarLevels = () => engine?.levels() ?? []
+
+/** Switches the sonar band while calibrating; the night's recording carries on. */
+export async function switchBand(band: SonarBand) {
+  updateSettings({ band })
+  if (session.get().status !== 'running' || !engine) return
+  await engine.stop().catch(() => {})
+  engine = null
+  live.set(null)
+  try {
+    await openSonar()
+  } catch (e) {
+    session.set((s) => ({ ...s, error: e instanceof Error ? e.message : 'Could not restart the sonar' }))
+  }
+}
+
 export async function startNight() {
   if (session.get().status === 'running' || session.get().status === 'starting') return
-  const { gain, alarm, wake } = settings.get()
+  const { alarm, wake } = settings.get()
   session.set((s) => ({ ...s, status: 'starting', error: null, morning: null }))
   try {
     const start = Date.now()
     recorder = new Recorder(start)
     nightId = crypto.randomUUID()
-    engine = await startEngine((sample) => {
-      recorder?.add(Date.now(), sample)
-      live.set(sample)
-    }, gain)
+    await openSonar()
     releaseAwake = keepAwake()
     document.addEventListener('visibilitychange', onVisibility)
     const alarmAt = alarm ? nextTime(wake, start) : null
@@ -73,7 +100,7 @@ export async function startNight() {
         if (alarmAt && Date.now() >= alarmAt) void endNight({ byAlarm: true })
       }, 5_000),
     ]
-    session.set((s) => ({ ...s, status: 'running', startedAt: start, alarmAt, mpb: metersPerBin(makeBand(engine!.sampleRate)) }))
+    session.set((s) => ({ ...s, status: 'running', startedAt: start, alarmAt }))
   } catch (e) {
     recorder = null
     session.set((s) => ({ ...s, status: 'error', error: e instanceof Error ? e.message : 'Could not start the sonar' }))
@@ -106,7 +133,7 @@ export async function endNight({ byAlarm = false, discard = false } = {}): Promi
       id = nightId
       if (account.get().user) void sync().catch(() => {})
     }
-    session.set((s) => ({ ...s, status: 'idle', error: null, startedAt: null, alarmAt: null, morning: byAlarm ? id : null }))
+    session.set((s) => ({ ...s, status: 'idle', error: null, startedAt: null, alarmAt: null, morning: byAlarm ? id : null, sonar: null }))
   } catch {
     // The last checkpoint (at most a minute old) is still stored and is recovered on next launch.
     session.set((s) => ({ ...s, status: 'error', error: 'Could not save the end of the night. Free up some storage; the rest is kept.', startedAt: null, alarmAt: null }))

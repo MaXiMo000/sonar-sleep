@@ -1,10 +1,22 @@
 // Browser audio plumbing: plays the chirp, records the echo, runs the tracker.
-import { makeBand, RangeProfiler, Tracker, txTable, type Sample } from './dsp.ts'
+import { bandLevels, makeBand, Tracker, txTable, type Band, type Sample } from './dsp.ts'
 
-export type Engine = { stop(): Promise<void>; setGain(g: number): void; sampleRate: number }
+/** Chirp start frequency: 18 kHz is silent for most adults; 16 kHz is louder on many phones. */
+export type SonarBand = 'silent' | 'strong'
+export const BAND_START: Record<SonarBand, number> = { silent: 18000, strong: 16000 }
+
+export type Engine = {
+  stop(): Promise<void>
+  setGain(g: number): void
+  band: Band
+  /** Mic processing the browser actually applied (it may ignore what we ask for). */
+  mic: Pick<MediaTrackSettings, 'echoCancellation' | 'noiseSuppression' | 'autoGainControl'>
+  /** Received loudness per 1 kHz band, refreshed about once a second. */
+  levels(): { hz: number; db: number }[]
+}
 
 /** Must be called from a user gesture (tap) so audio is allowed to start. */
-export async function startEngine(onSample: (s: Sample) => void, gain: number): Promise<Engine> {
+export async function startEngine(onSample: (s: Sample) => void, opts: { gain: number; band: SonarBand }): Promise<Engine> {
   if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) throw new Error('This browser can’t run the sonar. Try Chrome or Safari.')
   const nav = navigator as Navigator & { audioSession?: { type: string } }
   // Safari: keep playing when the ringer switch is on silent, and allow recording.
@@ -33,25 +45,30 @@ export async function startEngine(onSample: (s: Sample) => void, gain: number): 
     await release()
     throw new Error('Could not load the sonar. Check your connection and try again.')
   }
-  const band = makeBand(ctx.sampleRate)
+  const band = makeBand(ctx.sampleRate, 1024, BAND_START[opts.band])
   const node = new AudioWorkletNode(ctx, 'sonar', {
     numberOfInputs: 1,
     numberOfOutputs: 1,
     outputChannelCount: [2],
-    processorOptions: { tx: txTable(band), gain },
+    processorOptions: { tx: txTable(band), gain: opts.gain },
   })
   ctx.createMediaStreamSource(stream).connect(node)
   node.connect(ctx.destination)
-  const profiler = new RangeProfiler(band)
   const tracker = new Tracker(band)
+  let levels: { hz: number; db: number }[] = []
+  let blocks = 0
+  const perSecond = Math.round(ctx.sampleRate / band.n)
   node.port.onmessage = (e: MessageEvent<Float32Array>) => {
-    const { re, im } = profiler.process(e.data)
-    const s = tracker.push(re, im)
+    if (blocks++ % perSecond === 0) levels = bandLevels(e.data, ctx.sampleRate)
+    const s = tracker.push(e.data)
     if (s) onSample(s)
   }
   await ctx.resume()
+  const settings = stream.getAudioTracks()[0]?.getSettings() ?? {}
   return {
-    sampleRate: ctx.sampleRate,
+    band,
+    mic: { echoCancellation: settings.echoCancellation, noiseSuppression: settings.noiseSuppression, autoGainControl: settings.autoGainControl },
+    levels: () => levels,
     setGain: (g) => node.port.postMessage({ gain: g }),
     async stop() {
       node.port.onmessage = null

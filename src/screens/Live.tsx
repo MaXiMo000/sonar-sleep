@@ -1,23 +1,51 @@
+import { useRef } from 'react'
 import { LiveWave } from '../components/LiveWave.tsx'
 import { Scope } from '../components/Scope.tsx'
+import { SignalDetails } from '../components/SignalDetails.tsx'
 import { go, Header, Notice, Stat } from '../components/ui.tsx'
 import { settings, updateSettings } from '../lib/settings.ts'
-import { endNight, live, session, setGain, startNight } from '../session.ts'
+import { endNight, live, session, setGain, startNight, switchBand } from '../session.ts'
+import type { Sample } from '../sonar/dsp.ts'
 
-function status(s: ReturnType<typeof live.get>) {
-  if (!s) return { tone: 'info' as const, text: 'Warming up the sonar…' }
-  if (s.echo < 2e-4) return { tone: 'warn' as const, text: 'Can’t hear the chirp. Turn the volume up and switch off silent mode.' }
-  if (s.moving) return { tone: 'info' as const, text: 'Movement detected. Settle in and keep still for a moment.' }
-  if (s.tracked < 0 || s.mm === null) return { tone: 'info' as const, text: 'Searching… lie still, facing the phone.' }
-  if (s.quality < 0.5) return { tone: 'info' as const, text: 'Found you. Locking onto your breathing…' }
-  return { tone: 'ok' as const, text: 'Locked on. You can sleep now.' }
+type Status = 'warming' | 'quiet' | 'moving' | 'searching' | 'locking' | 'locked'
+const STATUS: Record<Status, { tone: 'info' | 'warn' | 'ok'; text: string }> = {
+  warming: { tone: 'info', text: 'Warming up the sonar…' },
+  quiet: { tone: 'warn', text: 'Can’t hear the chirp. Turn the volume up, switch off silent mode, or try the Strong band below.' },
+  moving: { tone: 'info', text: 'Movement detected. Settle in and keep still for a moment.' },
+  searching: { tone: 'info', text: 'Searching… lie still, facing the phone.' },
+  locking: { tone: 'info', text: 'Found you. Locking onto your breathing…' },
+  locked: { tone: 'ok', text: 'Locked on. You can sleep now.' },
+}
+
+/** Raw status for one sample. Once locked, it stays locked until confidence clearly drops. */
+function classify(s: Sample | null, wasLocked: boolean): Status {
+  if (!s) return 'warming'
+  if (s.echo < 4 * s.noise) return 'quiet' // under ~12 dB above background
+  if (s.moving) return 'moving'
+  if (s.tracked < 0 || s.mm === null) return 'searching'
+  return s.quality >= (wasLocked ? 0.35 : 0.5) ? 'locked' : 'locking'
+}
+
+/** Shows a new status only after it has held for 2 s, so the message doesn't flicker. */
+function useSteadyStatus(s: Sample | null): Status {
+  const shown = useRef<Status>('warming')
+  const pending = useRef<{ status: Status; since: number } | null>(null)
+  const next = classify(s, shown.current === 'locked')
+  const now = performance.now()
+  if (next === shown.current) pending.current = null
+  else if (pending.current?.status !== next) pending.current = { status: next, since: now }
+  else if (now - pending.current.since >= 2000) {
+    shown.current = next
+    pending.current = null
+  }
+  return shown.current
 }
 
 export function Live() {
   const { status: st, error, mpb } = session.use()
   const s = live.use()
-  const { gain } = settings.use()
-  const msg = status(s)
+  const { gain, band } = settings.use()
+  const msg = STATUS[useSteadyStatus(s)]
   if (st !== 'running')
     return (
       <main className="screen">
@@ -58,6 +86,15 @@ export function Live() {
           }}
         />
       </label>
+      <div className="field">
+        <span>Sonar band</span>
+        <div className="segmented" role="radiogroup" aria-label="Sonar band">
+          <button role="radio" aria-checked={band === 'silent'} onClick={() => void switchBand('silent')}>Silent · 18–22 kHz</button>
+          <button role="radio" aria-checked={band === 'strong'} onClick={() => void switchBand('strong')}>Strong · 16–20 kHz</button>
+        </div>
+        <span className="hint">Strong works better on many phones. Some people under 25 can faintly hear it.</span>
+      </div>
+      <SignalDetails />
       <div className="actions">
         <button className="btn ghost" onClick={() => void endNight({ discard: true }).then(() => go('#/tonight'))}>Cancel</button>
         <a className="btn primary" href="#/night">Sleep now</a>

@@ -24,7 +24,7 @@ No wearable, no camera, no app store. It's an installable web app.
 
 1. A 1024-sample linear chirp (18–22 kHz) plays on repeat. Each microphone frame is aligned to the chirp period.
 2. Each frame is mixed with the chirp and Fourier-transformed. Every FFT bin is a range of ~4.3 cm.
-3. Every echo's phase is measured relative to the direct speaker-to-mic path, which cancels timing jitter in the audio stack. The tracker picks the range bin with the strongest periodic motion in the breathing band (6–40 breaths/min). It fits a circle to that bin's I/Q trajectory and converts phase to displacement: `mm = Δφ · λ / 4π`.
+3. Frames are cut where the direct speaker-to-mic sound arrives, not where the speaker started, and every echo's phase is measured relative to it. Phones often drop audio blocks and run the speaker and mic on slightly different clocks; cut this way, every echo keeps a fixed delay from the frame start, so neither problem reaches the tracker. The tracker picks the range bin with the strongest periodic motion in the breathing band (6–40 breaths/min). It fits a circle to that bin's I/Q trajectory and converts phase to displacement: `mm = Δφ · λ / 4π`.
 4. Overnight, breathing depth is compared with a 2-minute baseline. A drop of at least 30% lasting 10–120 s is an event, and a drop of 70% or more is a pause.
 
 Raw audio never leaves the device.
@@ -176,6 +176,8 @@ Put it behind an HTTPS reverse proxy (Caddy, nginx, a platform load balancer) an
 
 - Put the phone on the nightstand at mattress height, 0.5–1 m away, facing your chest, and plug it in.
 - Turn the volume up and switch silent mode off. Start the night, check the Live screen shows "Locked on", then tap **Sleep now**.
+- If it struggles to lock on, switch the **Sonar band** to **Strong (16–20 kHz)**. Many phone speakers and microphones are much weaker above 20 kHz. Some people under 25 can faintly hear the Strong band.
+- **Signal details** on the Live screen shows what the phone hears: echo level, background, audio glitches, whether the browser left mic processing on, and loudness per kHz. **Save diagnostic report** saves the last minute of these numbers (no audio) to a file you can share when reporting a problem.
 - Web apps can't record with the screen off, so night mode keeps the screen on but almost black.
 - On iPhone, add the app to the Home Screen to get notifications.
 
@@ -188,7 +190,7 @@ npm run typecheck
 
 The sonar tests simulate a bedroom (a direct speaker-to-mic path, a wall, and a breathing chest that stops for 25 s) through the full pipeline. They check the breathing rate, distance, millimetre amplitude, the detected pause, crash recovery, and tracking under slight speaker/mic clock drift.
 
-Tracking assumes the speaker and microphone share one audio clock, as built-in phone hardware does. External audio devices with independent clocks can drift too far for it.
+Tracking keeps working through a dropped audio block every few seconds and through tens of ppm of speaker/mic clock drift; both are tested.
 
 ## License
 
