@@ -10,7 +10,7 @@ const ORIGIN = 'https://sleep.example.com'
 
 function setup() {
   const db = openDb(':memory:')
-  const app = createApp(db, { origin: ORIGIN, trustProxy: false, vapid: { ...generateVAPIDKeys(), subject: 'mailto:a@example.com' }, staticDir: null })
+  const app = createApp(db, { origin: ORIGIN, trustProxy: false, vapid: { ...generateVAPIDKeys(), subject: 'mailto:a@example.com' }, google: null, staticDir: null })
   const login = (name: string) => {
     const id = randomUUID()
     const token = randomUUID()

@@ -16,7 +16,7 @@ No wearable, no camera, no app store. It's an installable web app.
 - **Share your night:** a poster of the night's breathing ridgeline and headline numbers, shared through the phone's share sheet.
 - **Streaks and insights:** nights in a row, your best night, and this week compared with last week.
 - **Local-first:** nights are stored in IndexedDB and checkpointed every minute, and a night cut short by a crash is recovered.
-- **Optional account:** passkey sign-in (no passwords) syncs nights across devices.
+- **Optional account:** sign in with Google or a passkey (no passwords) to sync nights across devices. Accounts can hold several passkeys.
 - **Notifications:** bedtime reminders via Web Push, a "good morning" alert, and a warning if tracking is interrupted.
 - **Installable PWA:** works fully offline after the first visit, cleans up old builds automatically, has home-screen shortcuts (Tonight, Breathe, History), and supports light and dark themes.
 
@@ -42,7 +42,7 @@ src/
   lib/            app services: API and sync rules, IndexedDB, settings,
                   notifications, wake lock, insights, share poster
   components/     reusable UI and canvas charts
-  screens/        one file per screen (Tonight, Live, Night, Breathe, Report, History, Settings)
+  screens/        one file per screen (Tonight, Live, Night, Breathe, Report, History, Settings, Account)
 public/
   sonar-worklet.js  audio thread: plays the chirp, returns aligned mic frames
   sw.js             offline cache, push and notification clicks
@@ -51,11 +51,12 @@ server/
   app.ts          wires middleware and routes together
   security.ts     headers, rate limits, CSRF checks
   auth.ts         passkeys and sessions
+  google.ts       Google sign-in (OpenID Connect with PKCE)
   nights.ts       night sync routes
   push.ts         push subscriptions and bedtime reminders
   db.ts           SQLite schema
   schemas.ts      request validation
-test/             pipeline simulation, API security, sync, breathing and insight tests
+test/             pipeline simulation, API security, Google sign-in, sync, breathing and insight tests
 ```
 
 Data flows one way: microphone frames → `RangeProfiler` → `Tracker` samples → `Recorder` (4 Hz trace) → `analyze` → a `Night`, stored in IndexedDB and optionally synced.
@@ -74,13 +75,67 @@ Open http://localhost:5173. Microphone access needs a secure context, so to test
 
 ## Configuration
 
-| Variable | Purpose |
-| --- | --- |
-| `PORT` | API/server port (default 8787) |
-| `ORIGIN` | Public origin, e.g. `https://sleep.example.com`. Passkeys are bound to its host. Must be HTTPS outside localhost. |
-| `DATA_DIR` | Folder for the SQLite database |
-| `TRUST_PROXY` | `1` behind a reverse proxy that sets `X-Forwarded-For` |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web Push keys for bedtime reminders. Generate them with `npm run vapid`. |
+Copy `.env.example` to `.env` and fill it in. The server reads `.env` on start. In production, set the same variables in your host's environment.
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `ORIGIN` | Yes in production | Public address of the app, e.g. `https://sleep.example.com` (no trailing slash). Passkeys and Google sign-in are bound to it. Must be HTTPS outside localhost. For local development use `http://localhost:5173`. |
+| `PORT` | No | Server port (default `8787`). |
+| `DATA_DIR` | No | Folder for the SQLite database (default `./data`). |
+| `TRUST_PROXY` | No | `1` when running behind a reverse proxy that sets `X-Forwarded-For`, so rate limits see real client addresses. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | No | Turn on "Continue with Google". Set both or neither. See below. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | No | Turn on bedtime reminders. Generate them once with `npm run vapid`. |
+| `VAPID_SUBJECT` | With VAPID keys | A contact for push services: `mailto:you@example.com` or your site URL. |
+
+Without the optional variables the app still works: passkey accounts, sync and every on-device feature.
+
+### Sign-in options
+
+- **Passkeys** are always on. A passkey is created by the phone or computer (Face ID, fingerprint or screen lock) and synced by iCloud Keychain or Google Password Manager. There is no password to leak.
+- **Google** is on when the two Google variables are set. The first Google sign-in creates an account. A Google user can add a passkey later from Settings for faster sign-in.
+
+### Google sign-in setup
+
+You need a Google account and about ten minutes. Google's console names change from time to time; the steps below use the current **Google Auth Platform** names.
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a project (top bar → project picker → **New project**), for example "Sonar Sleep".
+2. Go to **APIs & Services → OAuth consent screen**. This opens the **Google Auth Platform**. Click **Get started** and fill in:
+   - **App name**: Sonar Sleep
+   - **User support email**: your email
+   - **Audience**: **External**
+   - **Contact information**: your email
+3. Under **Branding**, add your domain (for example `example.com`) to **Authorized domains**. Optionally add your logo and links to your privacy policy and terms.
+4. Under **Data access**, click **Add or remove scopes** and select `openid`, `.../auth/userinfo.email` and `.../auth/userinfo.profile`. These are basic scopes, so Google does not need to review the app.
+5. Under **Audience**:
+   - While testing, the app is in **Testing** mode and only the people you add under **Test users** can sign in (up to 100).
+   - When ready, click **Publish app** so anyone with a Google account can sign in.
+6. Under **Clients**, click **Create client**:
+   - **Application type**: **Web application**
+   - **Name**: Sonar Sleep web
+   - **Authorized JavaScript origins**: `https://sleep.example.com`, plus `http://localhost:5173` for local development
+   - **Authorized redirect URIs**: `https://sleep.example.com/api/auth/google/callback`, plus `http://localhost:5173/api/auth/google/callback` for local development
+
+   The redirect URI must be exactly `ORIGIN` + `/api/auth/google/callback`.
+7. Click **Create**. Copy the **Client ID** and **Client secret** into `.env`:
+
+   ```bash
+   GOOGLE_CLIENT_ID=1234567890-abc123.apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=GOCSPX-...
+   ```
+
+   Keep the secret out of git (`.env` is already ignored). Google shows the secret only once, so store it in your password manager or host's secret settings.
+8. Restart the server. "Continue with Google" now appears on the sign-in screen.
+
+**If sign-in fails:**
+- `redirect_uri_mismatch`: the redirect URI in Google doesn't exactly match `ORIGIN/api/auth/google/callback`. Check the scheme, port and that there's no trailing slash.
+- `access blocked` or "app not verified": you're signing in with an account that isn't listed under **Test users** while the app is in Testing mode.
+- The app says "took too long or was opened in another browser": sign-in has to finish in the same browser within 10 minutes.
+
+### Bedtime reminders setup
+
+1. Run `npm run vapid` and copy the two keys into `.env` as `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`.
+2. Set `VAPID_SUBJECT=mailto:you@example.com`.
+3. Restart the server. Keep these keys stable: changing them cancels every device's reminders.
 
 ## Deploy
 

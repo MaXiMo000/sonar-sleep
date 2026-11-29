@@ -4,8 +4,9 @@ import { join } from 'node:path'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
-import { createAuth } from './auth.ts'
+import { createAuth, profile } from './auth.ts'
 import type { DB } from './db.ts'
+import { googleRoutes, type GoogleConfig } from './google.ts'
 import { fail, type Env } from './http.ts'
 import { nightRoutes } from './nights.ts'
 import { pushRoutes, type Vapid } from './push.ts'
@@ -15,6 +16,7 @@ export type Config = {
   origin: string
   trustProxy: boolean
   vapid: Vapid | null
+  google: GoogleConfig | null
   /** Built frontend to serve, or null in development (Vite serves it). */
   staticDir: string | null
 }
@@ -28,8 +30,12 @@ export function createApp(db: DB, cfg: Config) {
   app.use('/api/*', bodyLimit({ maxSize: 1024 * 1024, onError: (c) => fail(c, 413, 'Request too large') }))
 
   app.get('/api/health', (c) => c.json({ ok: true }))
-  app.get('/api/me', (c) => c.json({ user: auth.currentUser(c), pushKey: cfg.vapid?.publicKey ?? null }))
+  app.get('/api/me', (c) => {
+    const user = auth.currentUser(c)
+    return c.json({ user: user && profile(db, user.id), pushKey: cfg.vapid?.publicKey ?? null, googleSignIn: !!cfg.google })
+  })
   app.delete('/api/me', auth.requireUser, auth.deleteAccount)
+  if (cfg.google) app.route('/api/auth/google', googleRoutes(db, cfg.origin, cfg.google, auth))
   app.route('/api/auth', auth.routes)
   app.route('/api/nights', nightRoutes(db, auth.requireUser))
   app.route('/api/push', pushRoutes(db, cfg.vapid, auth.requireUser))

@@ -41,6 +41,12 @@ export function openDb(path: string): DB {
       updated_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS nights_user ON nights(user_id, started_at);
+    CREATE TABLE IF NOT EXISTS identities (
+      provider TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      PRIMARY KEY (provider, subject)
+    );
     CREATE TABLE IF NOT EXISTS push_subs (
       endpoint TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -50,6 +56,9 @@ export function openDb(path: string): DB {
       last_sent TEXT
     );
   `)
+  // Databases created before Google sign-in lack the email column.
+  const cols = db.prepare('PRAGMA table_info(users)').all() as { name: string }[]
+  if (!cols.some((c) => c.name === 'email')) db.exec('ALTER TABLE users ADD COLUMN email TEXT')
   return db
 }
 

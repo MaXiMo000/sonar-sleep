@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Header, Notice, Toggle } from '../components/ui.tsx'
-import { account, deleteAccount, signIn, signOut, signUp, testPush } from '../lib/api.ts'
+import { useAction } from '../components/useAction.ts'
+import { account, deleteAccount, registerPasskey, signOut, testPush } from '../lib/api.ts'
 import { allNights, clearNights } from '../lib/db.ts'
 import { downloadJson } from '../lib/download.ts'
 import { settings as settingsStore, updateSettings } from '../lib/settings.ts'
@@ -10,26 +11,9 @@ export function Settings() {
   const { user, pushKey, online } = account.use()
   const install = installPrompt.use()
   const settings = settingsStore.use()
-  const [name, setName] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState<{ tone: 'info' | 'error'; text: string } | null>(null)
+  const { busy, msg, run } = useAction()
   const [reminders, setReminders] = useState(false)
   useEffect(() => void remindersOn().then(setReminders).catch(() => {}), [user])
-
-  const run = async (fn: () => Promise<unknown>, ok?: string) => {
-    setBusy(true)
-    setMsg(null)
-    try {
-      await fn()
-      if (ok) setMsg({ tone: 'info', text: ok })
-    } catch (e) {
-      const text = e instanceof Error ? e.message : 'Something went wrong'
-      // Cancelling the passkey sheet is not an error worth shouting about.
-      if (!/NotAllowed|abort|cancel/i.test(text)) setMsg({ tone: 'error', text })
-    } finally {
-      setBusy(false)
-    }
-  }
   const exportAll = async () => downloadJson('sonar-sleep-export.json', await allNights())
   const iosNeedsInstall = isIos() && !isStandalone()
 
@@ -42,9 +26,18 @@ export function Settings() {
         <h2>Account</h2>
         {user ? (
           <>
-            <p>
-              Signed in as <b>{user.name}</b> with a passkey. Your night summaries sync across your devices.
-            </p>
+            <div className="who">
+              <b>{user.name}</b>
+              {user.email && <span className="muted">{user.email}</span>}
+              <span className="chips">
+                {user.google && <span className="chip">Google</span>}
+                {user.passkeys > 0 && <span className="chip">{user.passkeys === 1 ? 'Passkey' : `${user.passkeys} passkeys`}</span>}
+              </span>
+            </div>
+            <p className="muted">Your nights sync to every device you sign in on.</p>
+            <button className="btn ghost wide" disabled={busy || !online} onClick={() => void run(() => registerPasskey(), 'Passkey added. You can now sign in with it.')}>
+              {user.passkeys ? 'Add a passkey on this device' : 'Add a passkey for quick sign-in'}
+            </button>
             <div className="actions">
               <button className="btn ghost" disabled={busy} onClick={() => void run(signOut)}>Sign out</button>
               <button
@@ -58,24 +51,8 @@ export function Settings() {
           </>
         ) : (
           <>
-            <p className="muted">
-              Optional. Everything works on this device without an account. Sign in with a passkey (Face ID, fingerprint or screen lock) to sync nights and get bedtime reminders. No passwords, no email.
-            </p>
-            {!online && <Notice tone="warn">The server can’t be reached right now.</Notice>}
-            <form
-              className="stack"
-              onSubmit={(e) => {
-                e.preventDefault()
-                void run(() => signUp(name.trim()), 'Account created.')
-              }}
-            >
-              <label className="field">
-                <span>Your first name</span>
-                <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoComplete="given-name" required />
-              </label>
-              <button className="btn primary wide" disabled={busy || !online}>Create passkey</button>
-            </form>
-            <button className="btn ghost wide" disabled={busy || !online} onClick={() => void run(signIn)}>I already have a passkey</button>
+            <p className="muted">Optional. Sign in to sync your nights across devices and get bedtime reminders. Everything else works without an account.</p>
+            <a className="btn primary wide" href="#/account">Sign in or create account</a>
           </>
         )}
       </section>
@@ -85,7 +62,9 @@ export function Settings() {
         {iosNeedsInstall ? (
           <p className="muted">On iPhone, add Sonar Sleep to your Home Screen first (Share → Add to Home Screen), then open it from there to turn on reminders.</p>
         ) : !user ? (
-          <p className="muted">Sign in to get a nightly reminder on this device.</p>
+          <p className="muted">
+            <a className="link" href="#/account">Sign in</a> to get a nightly reminder on this device.
+          </p>
         ) : !pushKey ? (
           <p className="muted">Reminders aren’t set up on this server.</p>
         ) : (

@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
+import { Account } from './screens/Account.tsx'
 import { Breathe } from './screens/Breathe.tsx'
 import { History } from './screens/History.tsx'
 import { Live } from './screens/Live.tsx'
@@ -36,6 +37,7 @@ export function App() {
     route === 'live' ? <Live /> :
     route === 'night' ? <Night /> :
     route === 'report' && arg ? <Report id={arg} /> :
+    route === 'account' ? <Account status={arg} /> :
     route === 'breathe' ? <Breathe /> :
     route === 'history' ? <History /> :
     route === 'settings' ? <Settings /> :
@@ -47,7 +49,7 @@ export function App() {
         <nav className="tabs" aria-label="Main">
           {status === 'running' && <a className="tab-live" href="#/night">● Listening, tap to return</a>}
           {TABS.map((t) => (
-            <a key={t.href} href={t.href} aria-current={hash.startsWith(t.href) ? 'page' : undefined}>
+            <a key={t.href} href={t.href} aria-current={hash.startsWith(t.href) || (t.href === '#/settings' && route === 'account') ? 'page' : undefined}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d={t.icon} /></svg>
               <span>{t.label}</span>
             </a>

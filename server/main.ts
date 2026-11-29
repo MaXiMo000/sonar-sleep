@@ -23,8 +23,12 @@ const vapid =
     : null
 if (!vapid) console.warn('VAPID keys not set: bedtime reminders are disabled (run `npm run vapid`).')
 
+if (!env.GOOGLE_CLIENT_ID !== !env.GOOGLE_CLIENT_SECRET) throw new Error('Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither')
+const google = env.GOOGLE_CLIENT_ID ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET! } : null
+if (!google) console.warn('Google sign-in is off (set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to enable it).')
+
 const staticDir = fileURLToPath(new URL('../dist', import.meta.url))
-const app = createApp(db, { origin, trustProxy: env.TRUST_PROXY === '1', vapid, staticDir: existsSync(join(staticDir, 'index.html')) ? staticDir : null })
+const app = createApp(db, { origin, trustProxy: env.TRUST_PROXY === '1', vapid, google, staticDir: existsSync(join(staticDir, 'index.html')) ? staticDir : null })
 
 const stopReminders = vapid ? startReminders(db, vapid) : () => {}
 prune(db)

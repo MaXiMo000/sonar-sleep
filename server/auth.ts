@@ -20,6 +20,19 @@ const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
 
 export type User = { id: string; name: string }
 
+/** Account details for the signed-in user's settings screen. */
+export function profile(db: DB, userId: string) {
+  const row = db
+    .prepare(
+      `SELECT u.id, u.name, u.email,
+        (SELECT COUNT(*) FROM credentials WHERE user_id = u.id) AS passkeys,
+        EXISTS (SELECT 1 FROM identities WHERE user_id = u.id AND provider = 'google') AS google
+       FROM users u WHERE u.id = ?`,
+    )
+    .get(userId) as { id: string; name: string; email: string | null; passkeys: number; google: number } | undefined
+  return row && { id: row.id, name: row.name, email: row.email, passkeys: row.passkeys, google: !!row.google }
+}
+
 export function createAuth(db: DB, origin: string) {
   const secure = origin.startsWith('https://')
   const rpID = new URL(origin).hostname
@@ -79,20 +92,25 @@ export function createAuth(db: DB, origin: string) {
 
   const routes = new Hono<Env>()
 
+  // Signed out: creates a new account. Signed in: adds a passkey to the current account.
   routes.post('/register/options', async (c) => {
-    const body = await parseBody(c, nameSchema)
-    if (!body) return fail(c, 400, 'Name must be 1–40 characters')
-    const userId = randomUUID()
+    const signedIn = currentUser(c)
+    const body = signedIn ? null : await parseBody(c, nameSchema)
+    if (!signedIn && !body) return fail(c, 400, 'Name must be 1–40 characters')
+    const userId = signedIn?.id ?? randomUUID()
+    const name = signedIn?.name ?? body!.name
+    const existing = db.prepare('SELECT id, transports FROM credentials WHERE user_id = ?').all(userId) as { id: string; transports: string }[]
     const options = await generateRegistrationOptions({
       rpName: 'Sonar Sleep',
       rpID,
-      userName: body.name,
-      userDisplayName: body.name,
+      userName: name,
+      userDisplayName: name,
       userID: new TextEncoder().encode(userId),
       attestationType: 'none',
       authenticatorSelection: { residentKey: 'required', userVerification: 'preferred' },
+      excludeCredentials: existing.map((e) => ({ id: e.id, transports: JSON.parse(e.transports) as AuthenticatorTransport[] })),
     })
-    saveChallenge(c, 'register', options.challenge, userId, body.name)
+    saveChallenge(c, 'register', options.challenge, userId, name)
     return c.json(options)
   })
 
@@ -109,11 +127,14 @@ export function createAuth(db: DB, origin: string) {
     if (!result?.verified || !result.registrationInfo) return fail(c, 400, 'Could not verify the passkey')
     const cred = result.registrationInfo.credential
     const now = Date.now()
-    db.prepare('INSERT INTO users (id, name, created_at) VALUES (?, ?, ?)').run(chal.user_id, chal.name, now)
+    const exists = db.prepare('SELECT 1 FROM users WHERE id = ?').get(chal.user_id)
+    // Adding to an existing account needs that account's own session, not just the challenge.
+    if (exists && currentUser(c)?.id !== chal.user_id) return fail(c, 401, 'Sign in first')
+    if (!exists) db.prepare('INSERT INTO users (id, name, created_at) VALUES (?, ?, ?)').run(chal.user_id, chal.name, now)
     db.prepare('INSERT INTO credentials (id, user_id, public_key, counter, transports, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
       cred.id, chal.user_id, cred.publicKey, cred.counter, JSON.stringify(cred.transports ?? []), now,
     )
-    startSession(c, chal.user_id)
+    if (!exists) startSession(c, chal.user_id)
     return c.json({ user: { id: chal.user_id, name: chal.name } })
   })
 
@@ -163,5 +184,5 @@ export function createAuth(db: DB, origin: string) {
     return c.json({ ok: true })
   }
 
-  return { routes, currentUser, requireUser, deleteAccount }
+  return { routes, currentUser, requireUser, deleteAccount, startSession, secure }
 }

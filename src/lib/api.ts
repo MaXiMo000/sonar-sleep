@@ -29,38 +29,46 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data as T
 }
 
-type User = { id: string; name: string }
-export const account = createStore<{ user: User | null; pushKey: string | null; loaded: boolean; online: boolean }>({
+export type Profile = { id: string; name: string; email: string | null; passkeys: number; google: boolean }
+export const account = createStore<{ user: Profile | null; pushKey: string | null; googleSignIn: boolean; loaded: boolean; online: boolean }>({
   user: null,
   pushKey: null,
+  googleSignIn: false,
   loaded: false,
   online: true,
 })
 
+/** Loads the signed-in profile and server features, then syncs nights. */
 export async function refreshAccount() {
   try {
-    const me = await call<{ user: User | null; pushKey: string | null }>('GET', '/api/me')
+    const me = await call<{ user: Profile | null; pushKey: string | null; googleSignIn: boolean }>('GET', '/api/me')
     account.set({ ...me, loaded: true, online: true })
-    if (me.user) void sync()
+    if (me.user) void sync().catch(() => {})
   } catch {
     account.set((a) => ({ ...a, loaded: true, online: false }))
   }
 }
 
-export async function signUp(name: string) {
-  const optionsJSON = await call<Parameters<typeof startRegistration>[0]['optionsJSON']>('POST', '/api/auth/register/options', { name })
+type RegistrationJSON = Parameters<typeof startRegistration>[0]['optionsJSON']
+
+/** Creates a passkey: a new account when signed out (`name` required), or another passkey for the current one. */
+export async function registerPasskey(name?: string) {
+  const optionsJSON = await call<RegistrationJSON>('POST', '/api/auth/register/options', name === undefined ? {} : { name })
   const cred = await startRegistration({ optionsJSON })
-  const { user } = await call<{ user: User }>('POST', '/api/auth/register/verify', cred)
-  account.set((a) => ({ ...a, user }))
-  await sync()
+  await call('POST', '/api/auth/register/verify', cred)
+  await refreshAccount()
 }
 
-export async function signIn() {
+export async function signInWithPasskey() {
   const optionsJSON = await call<Parameters<typeof startAuthentication>[0]['optionsJSON']>('POST', '/api/auth/login/options', {})
   const cred = await startAuthentication({ optionsJSON })
-  const { user } = await call<{ user: User }>('POST', '/api/auth/login/verify', cred)
-  account.set((a) => ({ ...a, user }))
-  await sync()
+  await call('POST', '/api/auth/login/verify', cred)
+  await refreshAccount()
+}
+
+/** Leaves the app for Google's sign-in page; it returns to #/account/<status>. */
+export function signInWithGoogle() {
+  location.assign('/api/auth/google/start')
 }
 
 /** After leaving an account, this device's nights are local-only again. */
