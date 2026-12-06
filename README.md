@@ -141,7 +141,7 @@ You need a Google account and about ten minutes. Google's console names change f
 
 ### On Render (recommended)
 
-The repo includes a [Render Blueprint](https://render.com/docs/infrastructure-as-code) (`render.yaml`). It sets up one Docker web service with a 1 GB persistent disk for the database, HTTPS, health checks and automatic deploys from `main`.
+The repo includes a [Render Blueprint](https://render.com/docs/infrastructure-as-code) (`render.yaml`). It sets up one Docker web service on the Free plan, with HTTPS, health checks and automatic deploys from `main`.
 
 1. Sign in to [Render](https://dashboard.render.com/) with GitHub.
 2. Click **New → Blueprint** and pick this repository. Render reads `render.yaml` and shows the `sonar-sleep` service.
@@ -157,11 +157,11 @@ The repo includes a [Render Blueprint](https://render.com/docs/infrastructure-as
 
 Things to know:
 
-- **Plan:** a persistent disk needs a paid instance, so the blueprint uses Starter, the smallest one. On the Free plan the database would be wiped on every deploy or restart. See [Render pricing](https://render.com/pricing).
-- **One instance:** the database is SQLite on the disk, so run one instance. That's plenty for thousands of users, because all the audio work happens on phones.
+- **Plan:** the blueprint uses the Free plan, which has no persistent disk. The database starts empty after every deploy or restart, and the service sleeps after 15 idle minutes (which also restarts it). To keep accounts and nights, switch to a paid instance (Starter is the smallest) and add a 1 GB disk at `/data`. See [Render pricing](https://render.com/pricing).
+- **One instance:** the database is SQLite in `/data`, so run one instance. That's plenty for thousands of users, because all the audio work happens on phones.
 - **Region:** the blueprint uses Singapore. Change `region` in `render.yaml` to `oregon`, `ohio`, `virginia` or `frankfurt` before the first deploy if most users are elsewhere.
 - **Custom domain:** add it under the service's **Settings → Custom Domains**. Then set `ORIGIN` to `https://your-domain` and update the two Google URLs. Choose the final domain early: passkeys belong to a domain, so a passkey made on the onrender.com address won't work on a new domain. Google sign-in keeps working.
-- **Backups:** Render snapshots disks daily. You can also download your nights at any time from Settings → Export all nights.
+- **Backups:** on a paid plan with a disk, Render snapshots it daily. Either way, you can download your nights at any time from Settings → Export all nights.
 
 ### Anywhere else with Docker
 

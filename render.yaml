@@ -3,15 +3,12 @@ services:
   - type: web
     name: sonar-sleep
     runtime: docker
-    # Persistent disks need a paid instance; Starter is the smallest.
-    plan: starter
+    # Free: no persistent disk is allowed, so the database starts empty after every
+    # deploy, restart or sleep. Use a paid plan with a disk to keep accounts and nights.
+    plan: free
     region: singapore
     healthCheckPath: /api/health
     autoDeploy: true
-    disk:
-      name: data
-      mountPath: /data
-      sizeGB: 1
     envVars:
       # Render puts the app behind its proxy; trust it for client addresses.
       - key: TRUST_PROXY
