@@ -67,6 +67,7 @@ async function checkpoint() {
 
 /** Starts the sonar with the current settings and publishes what it is using. */
 async function openSonar() {
+  const night = nightId
   const { gain, band } = settings.get()
   const started = await startEngine((sample) => {
     const now = Date.now()
@@ -75,8 +76,8 @@ async function openSonar() {
     watchdog?.sample(now)
     if (session.get().health !== 'ok') session.set((s) => ({ ...s, health: 'ok', error: null }))
   }, { gain, band })
-  // The night may have ended while the microphone was opening.
-  if (!recorder) {
+  // The night may have ended, or another begun, while the microphone was opening.
+  if (!recorder || nightId !== night) {
     await started.stop().catch(() => {})
     return
   }
