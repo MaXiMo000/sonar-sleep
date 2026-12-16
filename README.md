@@ -158,14 +158,14 @@ You need a Google account and about ten minutes. Google's console names change f
 
 ### On Render (recommended)
 
-The repo includes a [Render Blueprint](https://render.com/docs/infrastructure-as-code) (`render.yaml`) for a public demo: one Docker web service on the Free plan in Oregon, with HTTPS, health checks and automatic deploys from `main`. The Free plan has no persistent disk and sleeps after 15 idle minutes, so the database would start empty after every deploy, restart or sleep, and reminders couldn't fire while it sleeps. The blueprint therefore sets `DEMO_MODE=1`: accounts, sync and reminders are off, the server stores nothing, and nights stay on each device.
+The repo includes a [Render Blueprint](https://render.com/docs/infrastructure-as-code) (`render.yaml`) for a public demo: one Docker web service on the Free plan in Singapore, with HTTPS, health checks and automatic deploys from `main`. The Free plan has no persistent disk and sleeps after 15 idle minutes, so the database would start empty after every deploy, restart or sleep, and reminders couldn't fire while it sleeps. The blueprint therefore sets `DEMO_MODE=1`: accounts, sync and reminders are off, the server stores nothing, and nights stay on each device.
 
 1. Sign in to [Render](https://dashboard.render.com/) with GitHub.
 2. Click **New → Blueprint** and pick this repository. Render reads `render.yaml` and shows the `sonar-sleep` service.
 3. Leave **`ORIGIN`** empty: the app uses its `https://<name>.onrender.com` address automatically. Click **Apply**.
 4. The first build takes a few minutes. Your address appears at the top of the service page, normally `https://sonar-sleep.onrender.com`. Render adds a short suffix if that name is taken.
 
-Render can't move a service to another region. To move an existing deployment, create the new service from the blueprint, then delete the old one.
+To run it elsewhere, change `region` in `render.yaml` (`oregon`, `ohio`, `virginia` or `frankfurt`) before the first deploy. Render can't move an existing service, and a blueprint sync that changes its region fails: to move one, delete it, then create a new one from the blueprint.
 
 **Full deployment, with accounts, sync and reminders:**
 

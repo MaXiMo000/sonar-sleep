@@ -7,7 +7,7 @@ services:
     # DEMO_MODE turns accounts, sync and reminders off and nights stay on each device. For a full
     # deployment use a paid plan with a disk at /data and remove DEMO_MODE (README).
     plan: free
-    region: oregon
+    region: singapore
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
