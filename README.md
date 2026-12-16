@@ -217,7 +217,7 @@ The sonar tests run the whole pipeline on a simulated bedroom (`test/sim.ts`): t
 | Dropped audio | one 128-sample block every 0.5, 2 or 3 s |
 | Band | Silent (18–22 kHz) and Strong (16–20 kHz) |
 
-Also tested: a 25 s stop in breathing reads as one deep dip, distance and millimetre amplitude are right, a crash checkpoint recovers to the same report, and a roll-over is flagged as movement (an audio glitch is not), after which tracking resumes 6 cm further away.
+Also tested: a 25 s stop in breathing reads as one deep dip, distance and millimetre amplitude are right, a crash checkpoint recovers to the same report, a roll-over is flagged as movement (an audio glitch is not), after which tracking resumes 6 cm further away, and once the speaker goes quiet, noise alone produces no samples, so the watchdog reports the sonar stopped.
 
 The night analysis runs on synthetic 8-hour nights: breathing that wanders in rate and depth, varies breath to breath, sensor noise, and a movement every 25–55 minutes into a position where the sonar sees 0.55–1.8 times as much breathing. Calm nights report no dips. Planted dips of 15–60 s removing 55–100% of the breathing are all found, in the right depth class, within 3 s of their start and 6 s of their length. Dips longer than about a minute read shorter, because the 2-minute baseline starts to include them.
 
