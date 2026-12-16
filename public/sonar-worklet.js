@@ -1,4 +1,6 @@
 // Plays the chirp on repeat and hands back microphone frames aligned to it.
+// Frames go to the main thread and come back for reuse, so the audio thread
+// doesn't allocate one per frame.
 class SonarProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super()
@@ -8,8 +10,10 @@ class SonarProcessor extends AudioWorkletProcessor {
     this.target = this.gain
     this.i = 0
     this.frame = new Float32Array(this.n)
+    this.free = []
     this.port.onmessage = (e) => {
-      if (typeof e.data?.gain === 'number') this.target = Math.max(0, Math.min(1, e.data.gain))
+      if (e.data instanceof Float32Array) this.free.push(e.data)
+      else if (typeof e.data?.gain === 'number') this.target = Math.max(0, Math.min(1, e.data.gain))
     }
   }
 
@@ -24,7 +28,7 @@ class SonarProcessor extends AudioWorkletProcessor {
       this.frame[this.i] = mic ? mic[j] : 0
       if (++this.i === this.n) {
         this.port.postMessage(this.frame, [this.frame.buffer])
-        this.frame = new Float32Array(this.n)
+        this.frame = this.free.pop() ?? new Float32Array(this.n)
         this.i = 0
       }
     }

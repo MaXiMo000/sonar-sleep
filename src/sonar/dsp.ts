@@ -89,10 +89,11 @@ export function fft(re: Float64Array, im: Float64Array): void {
 class RangeProfiler {
   readonly band: Band
   readonly k: number
+  /** The latest frame's full spectrum, overwritten by the next `process`. */
+  readonly re: Float64Array
+  readonly im: Float64Array
   private refRe: Float64Array
   private refIm: Float64Array
-  private re: Float64Array
-  private im: Float64Array
 
   constructor(band: Band) {
     this.band = band
@@ -110,15 +111,13 @@ class RangeProfiler {
     this.im = new Float64Array(n)
   }
 
-  /** The full spectrum, valid until the next call. */
-  process(frame: Float32Array): { re: Float64Array; im: Float64Array } {
+  process(frame: Float32Array) {
     const { re, im, refRe, refIm } = this
     for (let i = 0; i < re.length; i++) {
       re[i] = frame[i] * refRe[i]
       im[i] = frame[i] * refIm[i]
     }
     fft(re, im)
-    return { re, im }
   }
 }
 
@@ -300,6 +299,15 @@ export class Tracker {
   private raw: Float64Array
   private rawN = 0
   private mmHist: Float64Array
+  // Scratch reused every frame, sample or second, so steady tracking allocates nothing per frame.
+  private mags: Float64Array
+  private zr: Float64Array
+  private zi: Float64Array
+  private mSorted: Float64Array
+  private rateSeries: Float64Array
+  private sx: Float64Array
+  private sy: Float64Array
+  private sp: Float64Array
   private rate: number | null = null
   private quality = 0
 
@@ -326,11 +334,19 @@ export class Tracker {
     this.mHist = new Float64Array(Math.round(this.fs * 60))
     this.raw = new Float64Array(Math.round(this.fs * 8))
     this.mmHist = new Float64Array(this.w)
+    this.mags = new Float64Array(this.k)
+    this.zr = new Float64Array(offs)
+    this.zi = new Float64Array(offs)
+    this.mSorted = new Float64Array(this.mHist.length)
+    this.rateSeries = new Float64Array(this.w)
+    this.sx = new Float64Array(this.w)
+    this.sy = new Float64Array(this.w)
+    this.sp = new Float64Array(this.w)
   }
 
-  /** Last `len` samples of an offset, oldest first. */
+  /** Last `len` samples of an offset, oldest first, in scratch views valid until the next call. */
   private series(off: number, len: number) {
-    const xs = new Float64Array(len), ys = new Float64Array(len)
+    const xs = this.sx.subarray(0, len), ys = this.sy.subarray(0, len)
     for (let i = 0; i < len; i++) {
       const p = (this.pos - len + i + this.w) % this.w
       xs[i] = this.hRe[off * this.w + p]
@@ -360,19 +376,18 @@ export class Tracker {
 
   /** One frame: move the next cut to follow the direct path, then average the echoes behind it. */
   private processFrame(frame: Float32Array): Sample | null {
-    const { re, im } = this.profiler.process(frame)
-    const k = this.k, n = this.band.n
-    // Magnitude at a signed bin: negative bins hold arrivals from just before the cut.
-    const amp = (b: number) => Math.hypot(re[(b + n) % n], im[(b + n) % n])
+    this.profiler.process(frame)
+    const { re, im } = this.profiler
+    const k = this.k
     // The direct path is the strongest arrival within half a period of where it belongs. Searching
     // both sides finds it after audio is lost (it then arrives early), so the cut steps back
     // instead of locking onto an echo and skipping a period.
     let d = 0, c = -1
     for (let b = DIRECT_BIN - (k >> 1); b < DIRECT_BIN + (k >> 1); b++) {
-      const v = amp(b)
+      const v = this.amp(b)
       if (v > c) { c = v; d = b }
     }
-    const l = amp(d - 1), r = amp(d + 1)
+    const l = this.amp(d - 1), r = this.amp(d + 1)
     const den = l - 2 * c + r
     const at = d + (den < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (l - r)) / den)) : 0)
     // How many samples the direct path sits from where it should; under ¾ of a sample is left alone.
@@ -395,8 +410,8 @@ export class Tracker {
       }
       this.accValid++
       this.echo += 0.01 * (c - this.echo)
-      const sorted = Array.from({ length: k }, (_, b) => Math.hypot(re[b], im[b])).sort((a, b) => a - b)
-      this.noise += 0.01 * (sorted[k >> 1] - this.noise)
+      for (let b = 0; b < k; b++) this.mags[b] = Math.sqrt(re[b] * re[b] + im[b] * im[b])
+      this.noise += 0.01 * (this.mags.sort()[k >> 1] - this.noise)
     }
     if (++this.accN < this.decim) return null
     this.accN = 0
@@ -410,10 +425,21 @@ export class Tracker {
     return this.slowSample()
   }
 
+  /** Magnitude at a signed bin of the latest spectrum: negative bins hold arrivals from just before the cut. */
+  private amp(b: number) {
+    const { re, im } = this.profiler
+    const i = (b + re.length) % re.length
+    // Not Math.hypot: V8 allocates on every call, and this runs ~8,000 times a second.
+    return Math.sqrt(re[i] * re[i] + im[i] * im[i])
+  }
+
   /** Turns the averaged frames into one slow-time sample. */
   private slowSample(): Sample {
-    const zr = this.accRe.map((v) => v / this.accValid)
-    const zi = this.accIm.map((v) => v / this.accValid)
+    const { zr, zi } = this
+    for (let off = 0; off <= this.maxOff; off++) {
+      zr[off] = this.accRe[off] / this.accValid
+      zi[off] = this.accIm[off] / this.accValid
+    }
     this.accRe.fill(0); this.accIm.fill(0); this.accValid = 0
     const fs = this.fs
     const i = this.n++
@@ -440,8 +466,9 @@ export class Tracker {
     this.prevRe.set(zr); this.prevIm.set(zi)
     this.mHist[i % this.mHist.length] = m
     if (i % Math.round(fs) === 0) {
-      const h = Array.from(this.mHist.subarray(0, Math.min(i + 1, this.mHist.length))).sort((a, b) => a - b)
-      this.mMedian = h[h.length >> 1]
+      const len = Math.min(i + 1, this.mHist.length)
+      this.mSorted.set(this.mHist.subarray(0, len))
+      this.mMedian = this.mSorted.subarray(0, len).sort()[len >> 1]
     }
     // A spike counts once the next sample also changes clearly. A lone spike is an audio glitch:
     // a block lost late in a frame can slip past detection, and the sample after it reads as still.
@@ -474,8 +501,8 @@ export class Tracker {
     this.mmHist[i % this.w] = mm ?? 0
 
     if (i % Math.round(fs) === 0) {
-      const series = Array.from({ length: this.w }, (_, j) => this.mmHist[(i + 1 + j) % this.w])
-      const pk = mm === null ? null : autocorrPeak(series, Math.round(fs * 1.5), Math.round(fs * 10))
+      for (let j = 0; j < this.w; j++) this.rateSeries[j] = this.mmHist[(i + 1 + j) % this.w]
+      const pk = mm === null ? null : autocorrPeak(this.rateSeries, Math.round(fs * 1.5), Math.round(fs * 10))
       this.quality = pk ? Math.max(0, pk.r) : 0
       this.rate = pk && pk.r >= 0.5 ? (60 * fs) / pk.lag : null
     }
@@ -516,7 +543,7 @@ export class Tracker {
       }
       const th = 0.5 * Math.atan2(2 * sxy, sxx - syy)
       const c = Math.cos(th), s = Math.sin(th)
-      const p = new Float64Array(len)
+      const p = this.sp.subarray(0, len)
       for (let j = 0; j < len; j++) p[j] = (xs[j] - mx) * c + (ys[j] - my) * s
       const v = detrend(p)
       const pk = autocorrPeak(p, Math.round(this.fs * 1.5), Math.round(this.fs * 10))

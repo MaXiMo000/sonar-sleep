@@ -62,6 +62,8 @@ export async function startEngine(onSample: (s: Sample) => void, opts: { gain: n
     if (blocks++ % perSecond === 0) levels = bandLevels(e.data, ctx.sampleRate)
     const s = tracker.push(e.data)
     if (s) onSample(s)
+    // The tracker has copied the frame: send the buffer back for the audio thread to refill.
+    node.port.postMessage(e.data, [e.data.buffer])
   }
   // The browser can suspend audio (Safari also has "interrupted", for calls); resume at once
   // where it allows. Anything this can't fix stops the samples, and the session's watchdog restarts the sonar.

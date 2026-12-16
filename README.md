@@ -27,7 +27,7 @@ No wearable, no camera, no app store. It's an installable web app.
 3. Frames are cut where the direct speaker-to-mic sound arrives, not where the speaker started, and every echo's phase is measured relative to it. Phones often drop audio blocks and run the speaker and mic on slightly different clocks; cut this way, every echo keeps a fixed delay from the frame start, so neither problem reaches the tracker. After a lost block the direct sound arrives early, so the tracker looks for it on both sides of the cut, steps back, and counts the skipped frame as elapsed time, which keeps the breathing rate exact. The tracker picks the range bin with the strongest periodic motion in the breathing band (6–40 breaths/min). It fits a circle to that bin's I/Q trajectory and converts phase to displacement: `mm = Δφ · λ / 4π`.
 4. Overnight, breathing depth is compared with a 2-minute baseline, which starts again after every movement (a new sleeping position changes how much breathing the sonar sees). A drop of at least 30% lasting 10–120 s is a dip, and a drop of 70% or more is a deep dip. These are the app's own measures of chest movement. They are not clinical scoring rules, which use airflow and oxygen sensors (an apnea, for example, is a drop in airflow of at least 90%).
 
-Raw audio never leaves the device.
+Steady tracking allocates no memory per frame: the audio thread and the page pass the same few frame buffers back and forth, and the tracker reuses its working arrays. Raw audio never leaves the device.
 
 ## Prior work
 
