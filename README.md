@@ -95,12 +95,13 @@ Copy `.env.example` to `.env` and fill it in. The server reads `.env` on start. 
 | `ORIGIN` | Yes in production (not on Render) | Public address of the app, e.g. `https://sleep.example.com`. Passkeys and Google sign-in are bound to it. Must be HTTPS outside localhost. For local development use `http://localhost:5173`. On Render it defaults to the service's onrender.com address. |
 | `PORT` | No | Server port (default `8787`). |
 | `DATA_DIR` | No | Folder for the SQLite database (default `./data`). |
+| `DEMO_MODE` | No | `1` turns accounts, sync and reminders off, so the server stores nothing. For hosts whose disk is wiped on restart, such as Render's Free plan. Nights stay on each device. |
 | `TRUST_PROXY` | No | How many reverse proxies in front of the app append to `X-Forwarded-For` (`1` on Render). Rate limits use the address the outermost of them saw; anything further left in the header comes from the client and is ignored. Default `0`: the connection's own address. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | No | Turn on "Continue with Google". Set both or neither. See below. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | No | Turn on bedtime reminders. Generate them once with `npm run vapid`. |
 | `VAPID_SUBJECT` | With VAPID keys | A contact for push services: `mailto:you@example.com` or your site URL. |
 
-Without the optional variables the app still works: passkey accounts, sync and every on-device feature.
+Without the optional variables the app still works: passkey accounts, sync and every on-device feature. With `DEMO_MODE=1` only the on-device features run.
 
 ### Sign-in options
 
@@ -154,27 +155,28 @@ You need a Google account and about ten minutes. Google's console names change f
 
 ### On Render (recommended)
 
-The repo includes a [Render Blueprint](https://render.com/docs/infrastructure-as-code) (`render.yaml`). It sets up one Docker web service on the Free plan, with HTTPS, health checks and automatic deploys from `main`.
+The repo includes a [Render Blueprint](https://render.com/docs/infrastructure-as-code) (`render.yaml`) for a public demo: one Docker web service on the Free plan in Oregon, with HTTPS, health checks and automatic deploys from `main`. The Free plan has no persistent disk and sleeps after 15 idle minutes, so the database would start empty after every deploy, restart or sleep, and reminders couldn't fire while it sleeps. The blueprint therefore sets `DEMO_MODE=1`: accounts, sync and reminders are off, the server stores nothing, and nights stay on each device.
 
 1. Sign in to [Render](https://dashboard.render.com/) with GitHub.
 2. Click **New → Blueprint** and pick this repository. Render reads `render.yaml` and shows the `sonar-sleep` service.
-3. Fill in the values it asks for:
-   - **`ORIGIN`:** leave empty for now. The app uses its `https://<name>.onrender.com` address automatically.
-   - **`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`:** from Google Cloud, or leave empty to turn Google sign-in off.
-   - **`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`:** from `npm run vapid` on your computer, or leave empty to turn reminders off.
-   - **`VAPID_SUBJECT`:** `mailto:you@example.com`.
-4. Click **Apply**. The first build takes a few minutes. Your address appears at the top of the service page, normally `https://sonar-sleep.onrender.com`. Render adds a short suffix if that name is taken.
-5. If you use Google sign-in, add the address in Google Cloud under **Clients → your client**:
+3. Leave **`ORIGIN`** empty: the app uses its `https://<name>.onrender.com` address automatically. Click **Apply**.
+4. The first build takes a few minutes. Your address appears at the top of the service page, normally `https://sonar-sleep.onrender.com`. Render adds a short suffix if that name is taken.
+
+Render can't move a service to another region. To move an existing deployment, create the new service from the blueprint, then delete the old one.
+
+**Full deployment, with accounts, sync and reminders:**
+
+1. In the service's settings, switch to a paid instance (Starter is the smallest; it doesn't sleep) and add a 1 GB disk mounted at `/data`. See [Render pricing](https://render.com/pricing).
+2. Under **Environment**, delete `DEMO_MODE`. Add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for Google sign-in, and `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (from `npm run vapid`) and `VAPID_SUBJECT` for reminders. Each pair is optional.
+3. If you use Google sign-in, add the address in Google Cloud under **Clients → your client**:
    - **Authorized JavaScript origins:** `https://sonar-sleep.onrender.com`
    - **Authorized redirect URIs:** `https://sonar-sleep.onrender.com/api/auth/google/callback`
 
 Things to know:
 
-- **Plan:** the blueprint uses the Free plan, which has no persistent disk. The database starts empty after every deploy or restart, and the service sleeps after 15 idle minutes (which also restarts it). To keep accounts and nights, switch to a paid instance (Starter is the smallest) and add a 1 GB disk at `/data`. See [Render pricing](https://render.com/pricing).
 - **One instance:** the database is SQLite in `/data`, so run one instance. That's plenty for thousands of users, because all the audio work happens on phones.
-- **Region:** the blueprint uses Singapore. Change `region` in `render.yaml` to `oregon`, `ohio`, `virginia` or `frankfurt` before the first deploy if most users are elsewhere.
 - **Custom domain:** add it under the service's **Settings → Custom Domains**. Then set `ORIGIN` to `https://your-domain` and update the two Google URLs. Choose the final domain early: passkeys belong to a domain, so a passkey made on the onrender.com address won't work on a new domain. Google sign-in keeps working.
-- **Backups:** on a paid plan with a disk, Render snapshots it daily. Either way, you can download your nights at any time from Settings → Export all nights.
+- **Backups:** with a disk, Render snapshots it daily. Either way, you can download your nights at any time from Settings → Export all nights.
 
 ### Anywhere else with Docker
 

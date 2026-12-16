@@ -3,13 +3,16 @@ services:
   - type: web
     name: sonar-sleep
     runtime: docker
-    # Free: no persistent disk is allowed, so the database starts empty after every
-    # deploy, restart or sleep. Use a paid plan with a disk to keep accounts and nights.
+    # A public demo on the Free plan. Its disk is wiped on every deploy, restart and sleep, so
+    # DEMO_MODE turns accounts, sync and reminders off and nights stay on each device. For a full
+    # deployment use a paid plan with a disk at /data and remove DEMO_MODE (README).
     plan: free
-    region: singapore
+    region: oregon
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
+      - key: DEMO_MODE
+        value: "1"
       # Render's proxy appends the client's address to X-Forwarded-For: trust that one hop.
       - key: TRUST_PROXY
         value: "1"
@@ -17,14 +20,4 @@ services:
         value: /data
       # ORIGIN defaults to the service's onrender.com URL. Set it when you add a custom domain.
       - key: ORIGIN
-        sync: false
-      - key: GOOGLE_CLIENT_ID
-        sync: false
-      - key: GOOGLE_CLIENT_SECRET
-        sync: false
-      - key: VAPID_PUBLIC_KEY
-        sync: false
-      - key: VAPID_PRIVATE_KEY
-        sync: false
-      - key: VAPID_SUBJECT
         sync: false

@@ -18,22 +18,27 @@ if (!origin.startsWith('https://') && !/^http:\/\/localhost(:\d+)?$/.test(origin
 const proxyHops = Number(env.TRUST_PROXY || 0)
 if (!Number.isInteger(proxyHops) || proxyHops < 0) throw new Error('TRUST_PROXY must be the number of reverse proxies in front of the app (0, 1, 2…)')
 
+// For hosts that wipe the disk on every restart (Render's Free plan): with no accounts there is
+// nothing a restart could lose or orphan, and nights stay on each device.
+const demo = env.DEMO_MODE === '1'
+if (demo) console.warn('Demo mode: accounts, sync and reminders are off, and the server stores nothing.')
+
 const dataDir = resolve(env.DATA_DIR ?? './data')
-mkdirSync(dataDir, { recursive: true, mode: 0o700 })
-const db = openDb(join(dataDir, 'sonar-sleep.db'))
+if (!demo) mkdirSync(dataDir, { recursive: true, mode: 0o700 })
+const db = openDb(demo ? ':memory:' : join(dataDir, 'sonar-sleep.db'))
 
 const vapid =
-  env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY
+  !demo && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY
     ? { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT ?? 'mailto:admin@example.com' }
     : null
-if (!vapid) console.warn('VAPID keys not set: bedtime reminders are disabled (run `npm run vapid`).')
+if (!vapid && !demo) console.warn('VAPID keys not set: bedtime reminders are disabled (run `npm run vapid`).')
 
 if (!env.GOOGLE_CLIENT_ID !== !env.GOOGLE_CLIENT_SECRET) throw new Error('Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither')
-const google = env.GOOGLE_CLIENT_ID ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET! } : null
-if (!google) console.warn('Google sign-in is off (set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to enable it).')
+const google = !demo && env.GOOGLE_CLIENT_ID ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET! } : null
+if (!google && !demo) console.warn('Google sign-in is off (set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to enable it).')
 
 const staticDir = fileURLToPath(new URL('../dist', import.meta.url))
-const app = createApp(db, { origin, proxyHops, vapid, google, staticDir: existsSync(join(staticDir, 'index.html')) ? staticDir : null })
+const app = createApp(db, { origin, proxyHops, accounts: !demo, vapid, google, staticDir: existsSync(join(staticDir, 'index.html')) ? staticDir : null })
 
 const stopReminders = vapid ? startReminders(db, vapid) : () => {}
 prune(db)

@@ -10,7 +10,7 @@ const ORIGIN = 'https://sleep.example.com'
 
 function setup() {
   const db = openDb(':memory:')
-  const app = createApp(db, { origin: ORIGIN, proxyHops: 0, vapid: { ...generateVAPIDKeys(), subject: 'mailto:a@example.com' }, google: null, staticDir: null })
+  const app = createApp(db, { origin: ORIGIN, proxyHops: 0, accounts: true, vapid: { ...generateVAPIDKeys(), subject: 'mailto:a@example.com' }, google: null, staticDir: null })
   const login = (name: string) => {
     const id = randomUUID()
     const token = randomUUID()
@@ -148,11 +148,19 @@ test('the client address comes from the trusted proxy hop, not from what the cli
 })
 
 test('a client cannot dodge the sign-in limit by faking X-Forwarded-For', async () => {
-  const app = createApp(openDb(':memory:'), { origin: ORIGIN, proxyHops: 1, vapid: null, google: null, staticDir: null })
+  const app = createApp(openDb(':memory:'), { origin: ORIGIN, proxyHops: 1, accounts: true, vapid: null, google: null, staticDir: null })
   const hit = (fake: string, real: string) => app.request('/api/auth/nope', { headers: { 'x-forwarded-for': `${fake}, ${real}` } })
   for (let i = 0; i < 20; i++) assert.equal((await hit(`6.6.6.${i}`, '203.0.113.7')).status, 404)
   assert.equal((await hit('6.6.6.99', '203.0.113.7')).status, 429)
   assert.equal((await hit('6.6.6.99', '198.51.100.2')).status, 404) // someone else is unaffected
+})
+
+test('demo mode turns accounts, sync and reminders off', async () => {
+  const app = createApp(openDb(':memory:'), { origin: ORIGIN, proxyHops: 0, accounts: false, vapid: null, google: null, staticDir: null })
+  assert.deepEqual(await (await app.request('/api/me')).json(), { user: null, pushKey: null, googleSignIn: false, accounts: false })
+  const headers = { origin: ORIGIN, 'content-type': 'application/json' }
+  for (const [method, path] of [['POST', '/api/auth/register/options'], ['GET', '/api/nights'], ['POST', '/api/push/subscribe'], ['DELETE', '/api/me']])
+    assert.equal((await app.request(path, { method, headers, body: method === 'POST' ? '{}' : undefined })).status, 404, `${method} ${path}`)
 })
 
 test('rate limiter caps a window', () => {

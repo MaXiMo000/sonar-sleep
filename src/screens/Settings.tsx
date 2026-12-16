@@ -8,7 +8,7 @@ import { settings as settingsStore, updateSettings } from '../lib/settings.ts'
 import { disableReminders, enableReminders, installPrompt, isIos, isStandalone, remindersOn } from '../lib/notify.ts'
 
 export function Settings() {
-  const { user, pushKey, online } = account.use()
+  const { user, pushKey, online, accounts } = account.use()
   const install = installPrompt.use()
   const settings = settingsStore.use()
   const { busy, msg, run } = useAction()
@@ -24,7 +24,9 @@ export function Settings() {
 
       <section className="card">
         <h2>Account</h2>
-        {user ? (
+        {!accounts ? (
+          <p className="muted">This is a demo server, so accounts and sync are turned off. Your nights stay on this device, and everything else works.</p>
+        ) : user ? (
           <>
             <div className="who">
               <b>{user.name}</b>
@@ -59,7 +61,9 @@ export function Settings() {
 
       <section className="card">
         <h2>Bedtime reminder</h2>
-        {iosNeedsInstall ? (
+        {!accounts ? (
+          <p className="muted">Reminders come from the server, and this demo server has them turned off.</p>
+        ) : iosNeedsInstall ? (
           <p className="muted">On iPhone, add Sonar Sleep to your Home Screen first (Share → Add to Home Screen), then open it from there to turn on reminders.</p>
         ) : !user ? (
           <p className="muted">

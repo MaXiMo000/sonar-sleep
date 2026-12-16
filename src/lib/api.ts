@@ -30,18 +30,20 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export type Profile = { id: string; name: string; email: string | null; passkeys: number; google: boolean }
-export const account = createStore<{ user: Profile | null; pushKey: string | null; googleSignIn: boolean; loaded: boolean; online: boolean }>({
-  user: null,
-  pushKey: null,
-  googleSignIn: false,
-  loaded: false,
-  online: true,
-})
+export const account = createStore<{
+  user: Profile | null
+  pushKey: string | null
+  googleSignIn: boolean
+  /** False on a demo server: no sign-in, sync or reminders. */
+  accounts: boolean
+  loaded: boolean
+  online: boolean
+}>({ user: null, pushKey: null, googleSignIn: false, accounts: true, loaded: false, online: true })
 
 /** Loads the signed-in profile and server features, then syncs nights. */
 export async function refreshAccount() {
   try {
-    const me = await call<{ user: Profile | null; pushKey: string | null; googleSignIn: boolean }>('GET', '/api/me')
+    const me = await call<{ user: Profile | null; pushKey: string | null; googleSignIn: boolean; accounts: boolean }>('GET', '/api/me')
     account.set({ ...me, loaded: true, online: true })
     if (me.user) void sync().catch(() => {})
   } catch {

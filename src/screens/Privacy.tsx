@@ -1,7 +1,9 @@
 import { Header } from '../components/ui.tsx'
+import { account } from '../lib/api.ts'
 
 /** What the app keeps, where, and for how long. */
 export function Privacy() {
+  const { accounts } = account.use()
   return (
     <main className="screen">
       <Header title="Privacy" back="#/settings" />
@@ -15,6 +17,13 @@ export function Privacy() {
           <li><b>Settings:</b> alarm and reminder times, chirp volume and sonar band.</li>
         </ul>
       </section>
+
+      {!accounts && (
+        <section className="card">
+          <h2>On the server</h2>
+          <p className="muted">Nothing. This is a demo server with accounts and sync turned off. On a full server, accounts are optional and keep what is listed below.</p>
+        </section>
+      )}
 
       <section className="card">
         <h2>With an account</h2>
