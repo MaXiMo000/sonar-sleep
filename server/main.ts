@@ -15,6 +15,9 @@ const origin = (configured ?? 'http://localhost:5173').replace(/\/$/, '')
 if (!/^https?:\/\/[^/]+$/.test(origin)) throw new Error('ORIGIN must be scheme://host[:port] with no path')
 if (!origin.startsWith('https://') && !/^http:\/\/localhost(:\d+)?$/.test(origin)) throw new Error('ORIGIN must use https outside localhost')
 
+const proxyHops = Number(env.TRUST_PROXY || 0)
+if (!Number.isInteger(proxyHops) || proxyHops < 0) throw new Error('TRUST_PROXY must be the number of reverse proxies in front of the app (0, 1, 2…)')
+
 const dataDir = resolve(env.DATA_DIR ?? './data')
 mkdirSync(dataDir, { recursive: true, mode: 0o700 })
 const db = openDb(join(dataDir, 'sonar-sleep.db'))
@@ -30,7 +33,7 @@ const google = env.GOOGLE_CLIENT_ID ? { clientId: env.GOOGLE_CLIENT_ID, clientSe
 if (!google) console.warn('Google sign-in is off (set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to enable it).')
 
 const staticDir = fileURLToPath(new URL('../dist', import.meta.url))
-const app = createApp(db, { origin, trustProxy: env.TRUST_PROXY === '1', vapid, google, staticDir: existsSync(join(staticDir, 'index.html')) ? staticDir : null })
+const app = createApp(db, { origin, proxyHops, vapid, google, staticDir: existsSync(join(staticDir, 'index.html')) ? staticDir : null })
 
 const stopReminders = vapid ? startReminders(db, vapid) : () => {}
 prune(db)

@@ -1294,6 +1294,20 @@ body:has(.breathe.running) .tabs {
   text-underline-offset: 3px;
 }
 
+.facts {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.facts b {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .center-block {
   text-align: center;
 }

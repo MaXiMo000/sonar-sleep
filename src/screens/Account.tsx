@@ -77,7 +77,9 @@ export function Account({ status }: { status?: string }) {
           </form>
         )}
       </section>
-      <p className="muted center-block">An account is optional. Without one, your nights stay on this device.</p>
+      <p className="muted center-block">
+        An account is optional. Without one, your nights stay on this device. <a className="link" href="#/privacy">What an account stores</a>
+      </p>
     </main>
   )
 }

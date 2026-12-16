@@ -3,14 +3,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { generateVAPIDKeys } from 'web-push'
 import { createApp } from '../server/app.ts'
-import { RateLimiter } from '../server/security.ts'
+import { clientIp, RateLimiter } from '../server/security.ts'
 import { openDb } from '../server/db.ts'
 
 const ORIGIN = 'https://sleep.example.com'
 
 function setup() {
   const db = openDb(':memory:')
-  const app = createApp(db, { origin: ORIGIN, trustProxy: false, vapid: { ...generateVAPIDKeys(), subject: 'mailto:a@example.com' }, google: null, staticDir: null })
+  const app = createApp(db, { origin: ORIGIN, proxyHops: 0, vapid: { ...generateVAPIDKeys(), subject: 'mailto:a@example.com' }, google: null, staticDir: null })
   const login = (name: string) => {
     const id = randomUUID()
     const token = randomUUID()
@@ -136,6 +136,23 @@ test('health check and unknown API paths', async () => {
 test('push routes need a session', async () => {
   const { req } = setup()
   assert.equal((await req('/api/push/test', { method: 'POST', body: '{}' })).status, 401)
+})
+
+test('the client address comes from the trusted proxy hop, not from what the client wrote', () => {
+  // The client sent "6.6.6.6"; one trusted proxy appended the address it saw.
+  assert.equal(clientIp('6.6.6.6, 203.0.113.7', '10.0.0.1', 1), '203.0.113.7')
+  assert.equal(clientIp('6.6.6.6, 203.0.113.7, 10.1.1.1', '10.0.0.1', 2), '203.0.113.7')
+  assert.equal(clientIp('6.6.6.6', '10.0.0.1', 0), '10.0.0.1') // no proxy trusted: the header is ignored
+  assert.equal(clientIp('203.0.113.7', '10.0.0.1', 2), '10.0.0.1') // fewer entries than proxies
+  assert.equal(clientIp(undefined, undefined, 1), 'unknown')
+})
+
+test('a client cannot dodge the sign-in limit by faking X-Forwarded-For', async () => {
+  const app = createApp(openDb(':memory:'), { origin: ORIGIN, proxyHops: 1, vapid: null, google: null, staticDir: null })
+  const hit = (fake: string, real: string) => app.request('/api/auth/nope', { headers: { 'x-forwarded-for': `${fake}, ${real}` } })
+  for (let i = 0; i < 20; i++) assert.equal((await hit(`6.6.6.${i}`, '203.0.113.7')).status, 404)
+  assert.equal((await hit('6.6.6.99', '203.0.113.7')).status, 429)
+  assert.equal((await hit('6.6.6.99', '198.51.100.2')).status, 404) // someone else is unaffected
 })
 
 test('rate limiter caps a window', () => {

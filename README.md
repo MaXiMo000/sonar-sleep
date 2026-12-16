@@ -27,7 +27,9 @@ No wearable, no camera, no app store. It's an installable web app.
 3. Frames are cut where the direct speaker-to-mic sound arrives, not where the speaker started, and every echo's phase is measured relative to it. Phones often drop audio blocks and run the speaker and mic on slightly different clocks; cut this way, every echo keeps a fixed delay from the frame start, so neither problem reaches the tracker. After a lost block the direct sound arrives early, so the tracker looks for it on both sides of the cut, steps back, and counts the skipped frame as elapsed time, which keeps the breathing rate exact. The tracker picks the range bin with the strongest periodic motion in the breathing band (6–40 breaths/min). It fits a circle to that bin's I/Q trajectory and converts phase to displacement: `mm = Δφ · λ / 4π`.
 4. Overnight, breathing depth is compared with a 2-minute baseline, which starts again after every movement (a new sleeping position changes how much breathing the sonar sees). A drop of at least 30% lasting 10–120 s is a dip, and a drop of 70% or more is a deep dip. These are the app's own measures of chest movement. They are not clinical scoring rules, which use airflow and oxygen sensors (an apnea, for example, is a drop in airflow of at least 90%).
 
-Steady tracking allocates no memory per frame: the audio thread and the page pass the same few frame buffers back and forth, and the tracker reuses its working arrays. Raw audio never leaves the device.
+Steady tracking allocates no memory per frame: the audio thread and the page pass the same few frame buffers back and forth, and the tracker reuses its working arrays.
+
+Raw audio never leaves the device. The in-app **Privacy** page (Settings → Your data) lists everything that is stored: nights stay on the device, and with an account every synced night, including its breathing trace, is also stored on the server, not end-to-end encrypted.
 
 ## Prior work
 
@@ -46,7 +48,7 @@ src/
   lib/            app services: API and sync rules, IndexedDB, settings,
                   notifications, wake lock, sonar watchdog, insights, share poster
   components/     reusable UI and canvas charts
-  screens/        one file per screen (Tonight, Live, Night, Breathe, Report, History, Settings, Account)
+  screens/        one file per screen (Tonight, Live, Night, Breathe, Report, History, Settings, Account, Privacy)
 public/
   sonar-worklet.js  audio thread: plays the chirp, returns aligned mic frames
   sw.js             offline cache, push and notification clicks
@@ -93,7 +95,7 @@ Copy `.env.example` to `.env` and fill it in. The server reads `.env` on start. 
 | `ORIGIN` | Yes in production (not on Render) | Public address of the app, e.g. `https://sleep.example.com`. Passkeys and Google sign-in are bound to it. Must be HTTPS outside localhost. For local development use `http://localhost:5173`. On Render it defaults to the service's onrender.com address. |
 | `PORT` | No | Server port (default `8787`). |
 | `DATA_DIR` | No | Folder for the SQLite database (default `./data`). |
-| `TRUST_PROXY` | No | `1` when running behind a reverse proxy that sets `X-Forwarded-For`, so rate limits see real client addresses. |
+| `TRUST_PROXY` | No | How many reverse proxies in front of the app append to `X-Forwarded-For` (`1` on Render). Rate limits use the address the outermost of them saw; anything further left in the header comes from the client and is ignored. Default `0`: the connection's own address. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | No | Turn on "Continue with Google". Set both or neither. See below. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | No | Turn on bedtime reminders. Generate them once with `npm run vapid`. |
 | `VAPID_SUBJECT` | With VAPID keys | A contact for push services: `mailto:you@example.com` or your site URL. |
@@ -115,7 +117,7 @@ You need a Google account and about ten minutes. Google's console names change f
    - **User support email**: your email
    - **Audience**: **External**
    - **Contact information**: your email
-3. Under **Branding**, add your domain (for example `example.com`) to **Authorized domains**. Optionally add your logo and links to your privacy policy and terms.
+3. Under **Branding**, add your domain (for example `example.com`) to **Authorized domains**. Optionally add your logo and links to your privacy policy (the app's own page is `https://<your-domain>/#/privacy`) and terms.
 4. Under **Data access**, click **Add or remove scopes** and select `openid`, `.../auth/userinfo.email` and `.../auth/userinfo.profile`. These are basic scopes, so Google does not need to review the app.
 5. Under **Audience**:
    - While testing, the app is in **Testing** mode and only the people you add under **Test users** can sign in (up to 100).

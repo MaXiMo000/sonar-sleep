@@ -14,7 +14,8 @@ import { apiGuard, securityHeaders } from './security.ts'
 
 export type Config = {
   origin: string
-  trustProxy: boolean
+  /** Reverse proxies in front of the app that append to X-Forwarded-For. */
+  proxyHops: number
   vapid: Vapid | null
   google: GoogleConfig | null
   /** Built frontend to serve, or null in development (Vite serves it). */
@@ -26,7 +27,7 @@ export function createApp(db: DB, cfg: Config) {
   const auth = createAuth(db, cfg.origin)
 
   app.use('*', securityHeaders(cfg.origin.startsWith('https://')))
-  app.use('/api/*', apiGuard(cfg.origin, cfg.trustProxy))
+  app.use('/api/*', apiGuard(cfg.origin, cfg.proxyHops))
   app.use('/api/*', bodyLimit({ maxSize: 1024 * 1024, onError: (c) => fail(c, 413, 'Request too large') }))
 
   app.get('/api/health', (c) => c.json({ ok: true }))

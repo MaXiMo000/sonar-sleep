@@ -10,7 +10,7 @@ services:
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
-      # Render puts the app behind its proxy; trust it for client addresses.
+      # Render's proxy appends the client's address to X-Forwarded-For: trust that one hop.
       - key: TRUST_PROXY
         value: "1"
       - key: DATA_DIR

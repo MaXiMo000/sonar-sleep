@@ -109,7 +109,8 @@ export function Settings() {
       <section className="card">
         <h2>Your data</h2>
         <p className="muted">
-          Raw audio never leaves this phone. It is processed on the device and thrown away. Only the breathing trace and the summary are saved{user ? ' and synced' : ''}.
+          Raw audio never leaves this phone. It is processed on the device and thrown away. Only the breathing trace and the summary are saved{user ? ' and synced' : ''}.{' '}
+          <a className="link" href="#/privacy">Privacy details</a>
         </p>
         <div className="actions">
           <button className="btn ghost" onClick={() => void exportAll()}>Export all nights</button>
