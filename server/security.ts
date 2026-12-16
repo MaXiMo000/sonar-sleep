@@ -2,7 +2,7 @@
 import { secureHeaders } from 'hono/secure-headers'
 import { fail, type Guard } from './http.ts'
 
-/** Fixed-window counter per key. shortcut: in-memory, single process; use a shared store if you run several instances. */
+/** Fixed-window counter per key, held in memory: limits apply per server process, and the app runs as one (see README). */
 export class RateLimiter {
   private hits = new Map<string, { n: number; reset: number }>()
   private limit: number

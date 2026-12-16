@@ -16,7 +16,7 @@ No wearable, no camera, no app store. It's an installable web app.
 - **Share your night:** a poster of the night's breathing ridgeline and headline numbers, shared through the phone's share sheet.
 - **Streaks and insights:** nights in a row, your best night, and this week compared with last week.
 - **Local-first:** nights are stored in IndexedDB and checkpointed every minute, and a night cut short by a crash is recovered.
-- **Optional account:** sign in with Google or a passkey (no passwords) to sync nights across devices. Accounts can hold several passkeys. Sync never loses a night: deletions travel as tombstones, a night the server is missing is uploaded again instead of deleted, and each night stays with the account it was recorded under.
+- **Optional account:** sign in with Google or a passkey (no passwords) to sync nights across devices. Accounts can hold several passkeys. Sync deletes a night only when it was deleted on purpose: deletions travel as tombstones, a night the server is missing is uploaded again, and each night stays with the account it was recorded under.
 - **Notifications:** bedtime reminders via Web Push, a "good morning" alert, and a warning if tracking is interrupted.
 - **Installable PWA:** works fully offline after the first visit, cleans up old builds automatically, has home-screen shortcuts (Tonight, Breathe, History), and supports light and dark themes.
 
@@ -39,6 +39,8 @@ Tracking breathing with a phone's own speaker and microphone was shown by [Apnea
 
 ```
 src/
+  main.tsx        startup: service worker, crash recovery, account check
+  App.tsx         hash routes and the tab bar
   sonar/          signal processing, no UI (runs in the browser and in tests)
     dsp.ts        chirp, dechirp + FFT range profiles, breathing tracker
     night.ts      overnight recorder and analysis (dips, rates, depth)
@@ -53,12 +55,13 @@ public/
   sonar-worklet.js  audio thread: plays the chirp, returns aligned mic frames
   sw.js             offline cache, push and notification clicks
 server/
-  main.ts         configuration and startup
+  main.ts         configuration (including demo mode) and startup
   app.ts          wires middleware and routes together
-  security.ts     headers, rate limits, CSRF checks
+  security.ts     headers, rate limits, client address, CSRF checks
+  http.ts         shared request types and helpers
   auth.ts         passkeys and sessions
   google.ts       Google sign-in (OpenID Connect with PKCE)
-  nights.ts       night sync routes
+  nights.ts       night sync routes and deletion tombstones
   push.ts         push subscriptions and bedtime reminders
   db.ts           SQLite schema
   schemas.ts      request validation
@@ -68,8 +71,8 @@ scripts/
   icons.ts        app icons
 docs/
   validation.md   protocol for checking the app against a reference
-test/             simulated bedroom and nights, API security, Google sign-in, sync, breathing,
-                  insight and agreement-script tests
+test/             simulated bedroom and nights, API security, Google sign-in, sync, watchdog,
+                  breathing, insight and agreement-script tests
 ```
 
 Data flows one way: microphone frames → `RangeProfiler` → `Tracker` samples → `Recorder` (4 Hz trace) → `analyze` → a `Night`, stored in IndexedDB and optionally synced.
@@ -199,11 +202,11 @@ Put it behind an HTTPS reverse proxy (Caddy, nginx, a platform load balancer) an
 ## Tests
 
 ```bash
-npm test          # sonar simulation, night analysis, API, sync and analysis-script tests
+npm test          # sonar simulation, night analysis, API, sync, watchdog and analysis-script tests
 npm run typecheck
 ```
 
-The sonar tests run the whole pipeline on a simulated bedroom (`test/sim.ts`): the phone's direct speaker-to-mic path, a wall, and a breathing chest 0.8 m away. In every run at least 90% of samples after the first 40 s must carry a breathing trace with a rate within 1 breath/min, and the median rate must be within 0.25 breaths/min. Tested:
+The sonar tests run the whole pipeline on a simulated bedroom (`test/sim.ts`): the phone's direct speaker-to-mic path, a wall, and a breathing chest 0.8 m away. Every run must keep a breathing trace with a rate within 1 breath/min for at least 90% of the samples after the first 40 s, and the sweep runs must also have a median rate within 0.25 breaths/min. Tested:
 
 | Condition | Values |
 | --- | --- |
