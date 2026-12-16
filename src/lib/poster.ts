@@ -1,6 +1,6 @@
 // A shareable 4:5 image of one night: the breathing ridgeline plus headline numbers.
 import { drawRidges, ridgeData } from '../components/Ridgeline.tsx'
-import { decodeWave, severity, type Night } from '../sonar/night.ts'
+import { decodeWave, type Night } from '../sonar/night.ts'
 import { downloadBlob } from './download.ts'
 import { fmtDay, fmtDur } from './format.ts'
 
@@ -33,7 +33,7 @@ export async function renderPoster(night: Night): Promise<Blob> {
   const s = night.summary
   const stats: [string, string][] = [
     [s.rate ? `${s.rate.avg}` : '–', 'breaths / min'],
-    [s.eventsPerHour !== null ? `${s.eventsPerHour}` : '–', `events / h · ${severity(s.eventsPerHour).label.toLowerCase()}`],
+    [s.eventsPerHour !== null ? `${s.eventsPerHour}` : '–', 'breathing dips / h'],
   ]
   stats.forEach(([value, label], i) => {
     const x = PAD + i * ((W - 2 * PAD) / 2)

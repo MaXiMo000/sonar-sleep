@@ -4,7 +4,7 @@ import { Scope } from '../components/Scope.tsx'
 import { SignalDetails } from '../components/SignalDetails.tsx'
 import { go, Header, Notice, Stat } from '../components/ui.tsx'
 import { settings, updateSettings } from '../lib/settings.ts'
-import { endNight, live, session, setGain, startNight, switchBand } from '../session.ts'
+import { endNight, live, restartSonar, session, setGain, startNight, switchBand } from '../session.ts'
 import type { Sample } from '../sonar/dsp.ts'
 
 type Status = 'warming' | 'quiet' | 'moving' | 'searching' | 'locking' | 'locked'
@@ -42,10 +42,14 @@ function useSteadyStatus(s: Sample | null): Status {
 }
 
 export function Live() {
-  const { status: st, error, mpb } = session.use()
+  const { status: st, error, mpb, health } = session.use()
   const s = live.use()
   const { gain, band } = settings.use()
-  const msg = STATUS[useSteadyStatus(s)]
+  const steady = STATUS[useSteadyStatus(s)]
+  const msg =
+    health === 'ok' ? steady :
+    health === 'recovering' ? { tone: 'info', text: 'Reconnecting the sonar…' } :
+    { tone: 'warn', text: error ?? 'The sonar stopped listening. Check the volume is up and silent mode is off, then restart it.' }
   if (st !== 'running')
     return (
       <main className="screen">
@@ -64,6 +68,7 @@ export function Live() {
         <i aria-hidden="true" />
         {msg.text}
       </div>
+      {health === 'stopped' && <button className="btn primary wide" onClick={() => void restartSonar()}>Restart sonar</button>}
       <Scope metersPerBin={mpb} />
       <LiveWave />
       <div className="stats">

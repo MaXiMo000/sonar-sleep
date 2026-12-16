@@ -1,9 +1,8 @@
 // Response headers, rate limiting and cross-site request protection.
-import type { Context } from 'hono'
 import { secureHeaders } from 'hono/secure-headers'
-import { fail, type Env, type Guard } from './http.ts'
+import { fail, type Guard } from './http.ts'
 
-/** Fixed-window counter per key. shortcut: in-memory, single process; use a shared store if you run several instances. */
+/** Fixed-window counter per key, held in memory: limits apply per server process, and the app runs as one (see README). */
 export class RateLimiter {
   private hits = new Map<string, { n: number; reset: number }>()
   private limit: number
@@ -48,20 +47,28 @@ export const securityHeaders = (secure: boolean) =>
   })
 
 /**
+ * The client's address. Each proxy in front of the app appends the address it
+ * got the request from to X-Forwarded-For, so behind `proxyHops` trusted
+ * proxies it is that many entries from the end. Entries further left come
+ * from the client and can be faked. Without trusted proxies, or when the
+ * header is shorter than expected, it is the connection's own address.
+ */
+export function clientIp(forwardedFor: string | undefined, peer: string | undefined, proxyHops: number): string {
+  const hops = proxyHops > 0 && forwardedFor ? forwardedFor.split(',').map((h) => h.trim()).filter(Boolean) : []
+  return hops[hops.length - proxyHops] || peer || 'unknown'
+}
+
+/**
  * Applied to every /api request: no caching, per-IP rate limits (tighter for
  * sign-in), and same-origin JSON only for writes (CSRF defence on top of
  * SameSite=Strict cookies).
  */
-export function apiGuard(origin: string, trustProxy: boolean): Guard {
+export function apiGuard(origin: string, proxyHops: number): Guard {
   const apiLimit = new RateLimiter(240, 60_000)
   const authLimit = new RateLimiter(20, 60_000)
-  const clientIp = (c: Context<Env>) => {
-    const fwd = trustProxy ? c.req.header('x-forwarded-for')?.split(',')[0]?.trim() : undefined
-    return fwd || c.env?.incoming?.socket?.remoteAddress || 'unknown'
-  }
   return async (c, next) => {
     c.header('Cache-Control', 'no-store')
-    const ip = clientIp(c)
+    const ip = clientIp(c.req.header('x-forwarded-for'), c.env?.incoming?.socket?.remoteAddress, proxyHops)
     if (!apiLimit.take(ip)) return fail(c, 429, 'Too many requests, slow down')
     if (c.req.path.startsWith('/api/auth/') && !authLimit.take(ip)) return fail(c, 429, 'Too many sign-in attempts, try again in a minute')
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {

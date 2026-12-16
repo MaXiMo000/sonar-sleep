@@ -18,9 +18,9 @@ export function Header({ title, back, children }: { title: string; back?: string
   )
 }
 
-export function Stat({ label, value, unit, note, tone }: { label: string; value: ReactNode; unit?: string; note?: string; tone?: string }) {
+export function Stat({ label, value, unit, note }: { label: string; value: ReactNode; unit?: string; note?: string }) {
   return (
-    <div className={`stat ${tone ?? ''}`}>
+    <div className="stat">
       <span className="stat-label">{label}</span>
       <span className="stat-value">
         {value}

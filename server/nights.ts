@@ -1,4 +1,6 @@
 // Night sync: each user can list, read, upsert and delete only their own nights.
+// Deletions are remembered (tombstones) so every device learns about them; a
+// night missing from the list is never treated as deleted.
 import { Hono } from 'hono'
 import type { DB } from './db.ts'
 import { fail, parseBody, type Env, type Guard } from './http.ts'
@@ -11,8 +13,10 @@ export function nightRoutes(db: DB, requireUser: Guard) {
   routes.use('*', requireUser)
 
   routes.get('/', (c) => {
-    const rows = db.prepare('SELECT id, updated_at FROM nights WHERE user_id = ? ORDER BY started_at DESC').all(c.get('userId')) as { id: string; updated_at: number }[]
-    return c.json({ nights: rows.map((r) => ({ id: r.id, updatedAt: r.updated_at })) })
+    const userId = c.get('userId')
+    const rows = db.prepare('SELECT id, updated_at FROM nights WHERE user_id = ? ORDER BY started_at DESC').all(userId) as { id: string; updated_at: number }[]
+    const deleted = db.prepare('SELECT id FROM deleted_nights WHERE user_id = ?').all(userId) as { id: string }[]
+    return c.json({ nights: rows.map((r) => ({ id: r.id, updatedAt: r.updated_at })), deleted: deleted.map((r) => r.id) })
   })
 
   routes.get('/:id', (c) => {
@@ -24,6 +28,8 @@ export function nightRoutes(db: DB, requireUser: Guard) {
     const night = await parseBody(c, nightSchema)
     if (!night || night.id !== c.req.param('id')) return fail(c, 400, 'Invalid night data')
     const userId = c.get('userId')
+    // A device that missed the deletion must not bring the night back.
+    if (db.prepare('SELECT 1 FROM deleted_nights WHERE user_id = ? AND id = ?').get(userId, night.id)) return fail(c, 410, 'This night was deleted')
     const { n } = db.prepare('SELECT COUNT(*) AS n FROM nights WHERE user_id = ?').get(userId) as { n: number }
     if (n >= MAX_NIGHTS) return fail(c, 409, 'Storage limit reached, delete old nights first')
     const r = db
@@ -38,7 +44,17 @@ export function nightRoutes(db: DB, requireUser: Guard) {
   })
 
   routes.delete('/:id', (c) => {
-    db.prepare('DELETE FROM nights WHERE id = ? AND user_id = ?').run(c.req.param('id'), c.get('userId'))
+    const id = c.req.param('id')
+    const userId = c.get('userId')
+    db.exec('BEGIN')
+    try {
+      if (db.prepare('DELETE FROM nights WHERE id = ? AND user_id = ?').run(id, userId).changes)
+        db.prepare('INSERT OR IGNORE INTO deleted_nights (user_id, id) VALUES (?, ?)').run(userId, id)
+      db.exec('COMMIT')
+    } catch (err) {
+      db.exec('ROLLBACK')
+      throw err
+    }
     return c.json({ ok: true })
   })
 

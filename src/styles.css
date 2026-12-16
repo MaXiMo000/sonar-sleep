@@ -13,7 +13,6 @@
   --moon: #9db1ff;
   --warn: #ffb86b;
   --bad: #ff7d8d;
-  --mild: #e9dc7a;
   --radius: 22px;
   --radius-sm: 14px;
   --font: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -39,7 +38,6 @@
     --moon: #4459b8;
     --warn: #c46a12;
     --bad: #c4314b;
-    --mild: #8f7c0e;
     color-scheme: light;
   }
 }
@@ -363,19 +361,6 @@ h2 {
   white-space: nowrap;
 }
 
-.chip.good {
-  color: var(--accent);
-}
-.chip.mild {
-  color: var(--mild);
-}
-.chip.warn {
-  color: var(--warn);
-}
-.chip.bad {
-  color: var(--bad);
-}
-
 .notice {
   border-radius: var(--radius-sm);
   padding: 12px 14px;
@@ -439,6 +424,10 @@ h2 {
   font-weight: 600;
   color: var(--accent);
   padding: 6px 0 8px;
+}
+
+.tab-live.stopped {
+  color: var(--warn);
 }
 
 /* ---------- tonight ---------- */
@@ -669,10 +658,6 @@ h2 {
   color: var(--faint);
 }
 
-.stat.warn .stat-value {
-  color: var(--warn);
-}
-
 .hint {
   font-size: 12px;
   color: var(--faint);
@@ -795,6 +780,16 @@ h2 {
   color: #8a93a8;
 }
 
+/* Sonar stopped, or the screen can't stay on: readable at a glance, still dim. */
+.night-alert {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: 300px;
+  font-size: 13px;
+  color: #a8784a;
+}
+
 .night-controls {
   display: flex;
   flex-direction: column;
@@ -855,19 +850,6 @@ h2 {
   font: 300 84px/1 var(--display);
   letter-spacing: -0.04em;
   font-variation-settings: 'opsz' 144;
-}
-
-.hero-metric.good .metric {
-  color: var(--accent);
-}
-.hero-metric.mild .metric {
-  color: var(--mild);
-}
-.hero-metric.warn .metric {
-  color: var(--warn);
-}
-.hero-metric.bad .metric {
-  color: var(--bad);
 }
 
 .hero-metric .muted {
@@ -1019,7 +1001,7 @@ h2 {
   display: flex;
   align-items: flex-end;
   gap: 6px;
-  padding: 0 34px 20px 0; /* right gutter holds the 5/h label clear of the bars */
+  padding: 0 0 20px;
 }
 
 .bar {
@@ -1040,15 +1022,6 @@ h2 {
   opacity: 0.85;
 }
 
-.bar.mild i {
-  background: var(--mild);
-}
-.bar.warn i {
-  background: var(--warn);
-}
-.bar.bad i {
-  background: var(--bad);
-}
 .bar.none i {
   background: var(--faint);
 }
@@ -1058,18 +1031,6 @@ h2 {
   bottom: -20px;
   font-size: 11px;
   color: var(--faint);
-}
-
-.trend-line {
-  position: absolute;
-  left: 0;
-  right: 0;
-  border-top: 1px dashed var(--line-2);
-  font-size: 10px;
-  color: var(--faint);
-  text-align: right;
-  margin-bottom: 20px;
-  pointer-events: none;
 }
 
 .night-list {
@@ -1335,6 +1296,20 @@ body:has(.breathe.running) .tabs {
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.facts {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.facts b {
+  color: var(--text);
+  font-weight: 600;
 }
 
 .center-block {

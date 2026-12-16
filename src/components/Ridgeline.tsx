@@ -10,7 +10,7 @@ export type RidgeData = { env: Float32Array; scale: number; flagged: Uint8Array;
 type Box = { x: number; y: number; w: number; h: number }
 type Colors = { bg: string; line: string; event: string; label: string }
 
-/** Breathing depth per window, its 95th-percentile scale, and which windows are inside events. */
+/** Breathing depth per window, its 95th-percentile scale, and which windows are inside dips. */
 export function ridgeData(wave: Float32Array, events: NightEvent[], startedAt: string): RidgeData {
   const env = envelope(wave, WIN_S)
   const sorted = Array.from(env).filter(Number.isFinite).sort((a, b) => a - b)
@@ -27,7 +27,7 @@ export function ridgeData(wave: Float32Array, events: NightEvent[], startedAt: s
 
 /**
  * Draws the night as stacked ridges of breathing depth, one per 10 minutes,
- * events in the event colour. Shared by the report chart and the share poster.
+ * dips in the event colour. Shared by the report chart and the share poster.
  */
 export function drawRidges(ctx: CanvasRenderingContext2D, box: Box, d: RidgeData, c: Colors, labelPx: number) {
   const left = box.x + labelPx * 4.6
@@ -89,7 +89,7 @@ export function Ridgeline({ wave, events, startedAt }: { wave: Float32Array; eve
       className="ridgeline"
       style={{ height: 40 + data.rows * 9 }}
       role="img"
-      aria-label={`Breathing depth through the night, one ridge per 10 minutes; ${events.length} events highlighted`}
+      aria-label={`Breathing depth through the night, one ridge per 10 minutes; ${events.length} ${events.length === 1 ? 'dip' : 'dips'} highlighted`}
     />
   )
 }

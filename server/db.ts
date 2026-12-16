@@ -41,6 +41,12 @@ export function openDb(path: string): DB {
       updated_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS nights_user ON nights(user_id, started_at);
+    -- Nights a user deleted, so their other devices drop their copies instead of uploading them again.
+    CREATE TABLE IF NOT EXISTS deleted_nights (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      id TEXT NOT NULL,
+      PRIMARY KEY (user_id, id)
+    );
     CREATE TABLE IF NOT EXISTS identities (
       provider TEXT NOT NULL,
       subject TEXT NOT NULL,

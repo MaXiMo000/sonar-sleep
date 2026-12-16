@@ -9,7 +9,7 @@ const google = { clientId: 'client-123.apps.googleusercontent.com', clientSecret
 
 function setup() {
   const db = openDb(':memory:')
-  const app = createApp(db, { origin: ORIGIN, trustProxy: false, vapid: null, google, staticDir: null })
+  const app = createApp(db, { origin: ORIGIN, proxyHops: 0, accounts: true, vapid: null, google, staticDir: null })
   return { db, app }
 }
 
@@ -89,7 +89,7 @@ test('id token claims are checked strictly', () => {
 
 test('Google routes are off when not configured', async () => {
   const db = openDb(':memory:')
-  const app = createApp(db, { origin: ORIGIN, trustProxy: false, vapid: null, google: null, staticDir: null })
+  const app = createApp(db, { origin: ORIGIN, proxyHops: 0, accounts: true, vapid: null, google: null, staticDir: null })
   assert.equal((await app.request('/api/auth/google/start')).status, 404)
   assert.equal(((await (await app.request('/api/me')).json()) as { googleSignIn: boolean }).googleSignIn, false)
 })

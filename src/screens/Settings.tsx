@@ -8,7 +8,7 @@ import { settings as settingsStore, updateSettings } from '../lib/settings.ts'
 import { disableReminders, enableReminders, installPrompt, isIos, isStandalone, remindersOn } from '../lib/notify.ts'
 
 export function Settings() {
-  const { user, pushKey, online } = account.use()
+  const { user, pushKey, online, accounts } = account.use()
   const install = installPrompt.use()
   const settings = settingsStore.use()
   const { busy, msg, run } = useAction()
@@ -24,7 +24,9 @@ export function Settings() {
 
       <section className="card">
         <h2>Account</h2>
-        {user ? (
+        {!accounts ? (
+          <p className="muted">This is a demo server, so accounts and sync are turned off. Your nights stay on this device, and everything else works.</p>
+        ) : user ? (
           <>
             <div className="who">
               <b>{user.name}</b>
@@ -59,7 +61,9 @@ export function Settings() {
 
       <section className="card">
         <h2>Bedtime reminder</h2>
-        {iosNeedsInstall ? (
+        {!accounts ? (
+          <p className="muted">Reminders come from the server, and this demo server has them turned off.</p>
+        ) : iosNeedsInstall ? (
           <p className="muted">On iPhone, add Sonar Sleep to your Home Screen first (Share → Add to Home Screen), then open it from there to turn on reminders.</p>
         ) : !user ? (
           <p className="muted">
@@ -109,7 +113,8 @@ export function Settings() {
       <section className="card">
         <h2>Your data</h2>
         <p className="muted">
-          Raw audio never leaves this phone. It is processed on the device and thrown away. Only the breathing trace and the summary are saved{user ? ' and synced' : ''}.
+          Raw audio never leaves this phone. It is processed on the device and thrown away. Only the breathing trace and the summary are saved{user ? ' and synced' : ''}.{' '}
+          <a className="link" href="#/privacy">Privacy details</a>
         </p>
         <div className="actions">
           <button className="btn ghost" onClick={() => void exportAll()}>Export all nights</button>
@@ -125,9 +130,9 @@ export function Settings() {
       <section className="card about">
         <h2>How it works</h2>
         <p className="muted">
-          Your phone’s speaker plays chirps from 18 to 22 kHz, above what most adults can hear. The microphone records their echoes, and the app measures your chest moving by a few millimetres from the echo’s phase. Breathing that drops by 30% or more for at least 10 seconds counts as an event.
+          Your phone’s speaker plays chirps from 18 to 22 kHz, above what most adults can hear. The microphone records their echoes, and the app measures your chest moving by a few millimetres from the echo’s phase. Breathing that is at least 30% shallower than in the minutes before, for 10 seconds or more, counts as a dip.
         </p>
-        <p className="muted">Not a medical device. It cannot diagnose sleep apnea. Talk to a doctor about any concerns.</p>
+        <p className="muted">Not a medical device: it can’t detect, diagnose or rule out any condition. Talk to a doctor about any concerns.</p>
       </section>
     </main>
   )

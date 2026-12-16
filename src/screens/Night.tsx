@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { go, HoldButton } from '../components/ui.tsx'
 import { fmtClock } from '../lib/format.ts'
-import { endNight, live, session } from '../session.ts'
+import { endNight, live, restartSonar, session } from '../session.ts'
 
 /** Breathing rate line; the only part of night mode that re-renders per sample. */
 function LiveRate() {
@@ -11,7 +11,7 @@ function LiveRate() {
 
 /** Near-black bedside screen: a dim clock and an orb that breathes with you. */
 export function Night() {
-  const { status, alarmAt, morning } = session.use()
+  const { status, alarmAt, morning, health, screenOn, error } = session.use()
   const [now, setNow] = useState(Date.now())
   const [awake, setAwake] = useState(false)
   const orb = useRef<HTMLDivElement>(null)
@@ -58,9 +58,17 @@ export function Night() {
         <div className="orb" ref={orb} />
       </div>
       <p className="night-status" role="status">
-        <LiveRate />
+        {health === 'ok' ? <LiveRate /> : health === 'recovering' ? 'Reconnecting the sonar…' : 'Sonar stopped'}
         {alarmAt ? ` · alarm ${fmtClock(alarmAt)}` : ''}
       </p>
+      {health === 'stopped' ? (
+        <div className="night-alert" role="alert" onClick={(e) => e.stopPropagation()}>
+          <p>{error ?? 'The sonar stopped listening. Check the volume is up and silent mode is off.'}</p>
+          <button className="btn" onClick={() => void restartSonar()}>Restart sonar</button>
+        </div>
+      ) : (
+        !screenOn && <p className="night-alert">This browser can’t keep the screen on. Turn off auto-lock for tonight so the sonar keeps listening.</p>
+      )}
       <div className="night-controls" onClick={(e) => e.stopPropagation()}>
         <HoldButton onDone={() => void endNight().then((id) => go(id ? `#/report/${id}` : '#/tonight'))}>Hold to end night</HoldButton>
         <a className="btn ghost" href="#/live">Signal check</a>

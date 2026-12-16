@@ -30,18 +30,20 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export type Profile = { id: string; name: string; email: string | null; passkeys: number; google: boolean }
-export const account = createStore<{ user: Profile | null; pushKey: string | null; googleSignIn: boolean; loaded: boolean; online: boolean }>({
-  user: null,
-  pushKey: null,
-  googleSignIn: false,
-  loaded: false,
-  online: true,
-})
+export const account = createStore<{
+  user: Profile | null
+  pushKey: string | null
+  googleSignIn: boolean
+  /** False on a demo server: no sign-in, sync or reminders. */
+  accounts: boolean
+  loaded: boolean
+  online: boolean
+}>({ user: null, pushKey: null, googleSignIn: false, accounts: true, loaded: false, online: true })
 
 /** Loads the signed-in profile and server features, then syncs nights. */
 export async function refreshAccount() {
   try {
-    const me = await call<{ user: Profile | null; pushKey: string | null; googleSignIn: boolean }>('GET', '/api/me')
+    const me = await call<{ user: Profile | null; pushKey: string | null; googleSignIn: boolean; accounts: boolean }>('GET', '/api/me')
     account.set({ ...me, loaded: true, online: true })
     if (me.user) void sync().catch(() => {})
   } catch {
@@ -71,37 +73,42 @@ export function signInWithGoogle() {
   location.assign('/api/auth/google/start')
 }
 
-/** After leaving an account, this device's nights are local-only again. */
-async function detach() {
-  account.set((a) => ({ ...a, user: null }))
-  for (const n of await allNights()) if (n.synced) await putNight({ ...n, synced: false })
-}
+// Nights keep their owner after sign-out, so they never sync to whoever signs in next.
+const leave = () => account.set((a) => ({ ...a, user: null }))
 
 export async function signOut() {
   await call('POST', '/api/auth/logout', {})
-  await detach()
+  leave()
 }
 
 export async function deleteAccount() {
   await call('DELETE', '/api/me')
-  await detach()
+  leave()
 }
 
-const toServer = ({ synced: _s, partial: _p, ...n }: LocalNight): Night => n
+const toServer = ({ owner: _o, synced: _s, partial: _p, ...n }: LocalNight): Night => n
 
 /** Two-way merge with the server; see planSync for the rules. */
 export async function sync() {
-  if (!account.get().user) return
-  const [{ nights: remote }, local] = await Promise.all([call<{ nights: { id: string }[] }>('GET', '/api/nights'), allNights()])
-  const plan = planSync(local, new Set(remote.map((r) => r.id)))
+  const user = account.get().user?.id
+  if (!user) return
+  const [remote, local] = await Promise.all([call<{ nights: { id: string }[]; deleted: string[] }>('GET', '/api/nights'), allNights()])
+  const plan = planSync(local, { ids: new Set(remote.nights.map((r) => r.id)), deleted: new Set(remote.deleted) }, user)
   const byId = new Map(local.map((n) => [n.id, n]))
+  const own = (id: string) => putNight({ ...byId.get(id)!, owner: user, synced: true })
+  // Requests carry whoever is signed in now: stop if that changed, so nights never reach another account.
+  const still = () => account.get().user?.id === user
   for (const id of plan.upload) {
-    const n = byId.get(id)!
-    await call('PUT', `/api/nights/${id}`, toServer(n))
-    await putNight({ ...n, synced: true })
+    if (!still()) break
+    await call('PUT', `/api/nights/${id}`, toServer(byId.get(id)!))
+    await own(id)
   }
+  for (const id of plan.tag) await own(id)
   for (const id of plan.drop) await deleteLocalNight(id)
-  for (const id of plan.download) await putNight({ ...(await call<Night>('GET', `/api/nights/${id}`)), synced: true })
+  for (const id of plan.download) {
+    if (!still()) break
+    await putNight({ ...(await call<Night>('GET', `/api/nights/${id}`)), owner: user, synced: true })
+  }
   nightsChanged.set((v) => v + 1)
 }
 

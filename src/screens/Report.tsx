@@ -7,7 +7,7 @@ import { getNight, type LocalNight } from '../lib/db.ts'
 import { downloadJson } from '../lib/download.ts'
 import { sharePoster } from '../lib/poster.ts'
 import { fmtClock, fmtDay, fmtDur, fmtSec } from '../lib/format.ts'
-import { decodeWave, severity, WAVE_FS, type NightEvent } from '../sonar/night.ts'
+import { decodeWave, WAVE_FS, type NightEvent } from '../sonar/night.ts'
 import { theme, useCanvas } from '../components/canvas.ts'
 
 function Snippet({ wave, e }: { wave: Float32Array; e: NightEvent }) {
@@ -29,7 +29,7 @@ function Snippet({ wave, e }: { wave: Float32Array; e: NightEvent }) {
     seg.forEach((v, i) => (Number.isFinite(v) ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), h / 2)))
     ctx.stroke()
   }, [wave, e])
-  return <canvas ref={ref} className="snippet" role="img" aria-label={`Breathing around the event at ${fmtSec(e.t)}`} />
+  return <canvas ref={ref} className="snippet" role="img" aria-label={`Breathing around the dip at ${fmtSec(e.t)}`} />
 }
 
 export function Report({ id }: { id: string }) {
@@ -47,28 +47,26 @@ export function Report({ id }: { id: string }) {
       </main>
     )
   const s = night.summary
-  const sev = severity(s.eventsPerHour)
   const start = new Date(night.startedAt).getTime()
   const minutes = Math.ceil(wave.length / WAVE_FS / 60)
-  const pauses = s.events.filter((e) => e.kind === 'pause').length
+  const deep = s.events.filter((e) => e.kind === 'pause').length
   const exportJson = () => downloadJson(`sonar-sleep-${night.startedAt.slice(0, 10)}.json`, night)
   return (
     <main className="screen report">
       <Header title={fmtDay(night.startedAt)} back="#/history" />
 
-      <section className={`hero-metric ${sev.tone}`}>
+      <section className="hero-metric">
         <p className="muted">{fmtClock(night.startedAt)} → {fmtClock(night.endedAt)}</p>
-        <p className="eyebrow">Breathing events per hour</p>
+        <p className="eyebrow">Breathing dips per hour</p>
         <p className="metric">{s.eventsPerHour ?? '–'}</p>
-        <span className={`chip ${sev.tone}`}>{sev.label}</span>
         <p className="muted">
-          {s.events.length} events ({pauses} pauses, {s.events.length - pauses} shallow) in {fmtDur(s.tracked)} of tracked sleep. Under 5 per hour is typical for adults.
+          {s.events.length} {s.events.length === 1 ? 'dip' : 'dips'} ({deep} deep) in {fmtDur(s.tracked)} of tracked sleep.
         </p>
       </section>
 
       <div className="stats grid">
         <Stat label="Avg breathing" value={s.rate?.avg ?? '–'} unit="/min" note={s.rate ? `range ${s.rate.min}–${s.rate.max}` : 'not measured'} />
-        <Stat label="Longest event" value={s.longest ? fmtSec(s.longest) : '–'} tone={s.longest >= 30 ? 'warn' : ''} />
+        <Stat label="Longest dip" value={s.longest ? fmtSec(s.longest) : '–'} />
         <Stat label="Restless" value={s.restless} unit="min" />
         <Stat label="Tracked" value={fmtDur(s.tracked)} />
       </div>
@@ -77,26 +75,27 @@ export function Report({ id }: { id: string }) {
         <h2>Through the night</h2>
         <Timeline summary={s} moves={night.moves} startedAt={night.startedAt} minutes={minutes} />
         <p className="legend">
-          <span className="k rate" />breathing rate <span className="k event" />event <span className="k move" />movement <span className="k gap" />not measured
+          <span className="k rate" />breathing rate <span className="k event" />dip <span className="k move" />movement <span className="k gap" />not measured
         </p>
       </section>
 
       <section className="card">
         <h2>Breathing depth</h2>
-        <p className="muted">One ridge per 10 minutes, top to bottom through the night. Dips in amber are breathing events.</p>
+        <p className="muted">One ridge per 10 minutes, top to bottom through the night. Amber marks the dips.</p>
         <Ridgeline wave={wave} events={s.events} startedAt={night.startedAt} />
       </section>
 
       {s.events.length > 0 && (
         <section className="card">
-          <h2>Events</h2>
+          <h2>Dips</h2>
+          <p className="muted">10 seconds or more of breathing at least 30% shallower than in the minutes before. Deep dips are at least 70% shallower.</p>
           <ul className="events">
             {s.events.map((e, i) => (
               <li key={i}>
                 <button className="event-row" aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)}>
                   <span className={`dot ${e.kind}`} />
                   <span>{fmtClock(start + e.t * 1000)}</span>
-                  <span>{e.kind === 'pause' ? 'Breathing pause' : 'Shallow breathing'}</span>
+                  <span>{e.kind === 'pause' ? 'Deep dip' : 'Dip'}</span>
                   <b>{fmtSec(e.dur)}</b>
                 </button>
                 {open === i && <Snippet wave={wave} e={e} />}
@@ -107,7 +106,7 @@ export function Report({ id }: { id: string }) {
       )}
 
       <Notice>
-        Sonar Sleep is a screening aid, not a medical device or diagnosis. If you snore loudly, wake up gasping, or feel tired during the day, show this report to a doctor and ask about a sleep study.
+        Sonar Sleep is not a medical device. It measures how your chest moves, not how air flows, and it can’t detect, diagnose or rule out any condition. If you snore loudly, wake up gasping or feel very tired during the day, talk to a doctor.
       </Notice>
 
       {actionError && <Notice tone="error">{actionError}</Notice>}
@@ -115,7 +114,7 @@ export function Report({ id }: { id: string }) {
         <button className="btn primary" onClick={() => sharePoster(night).catch((e: unknown) => setActionError(e instanceof Error ? e.message : 'Could not share'))}>
           Share night
         </button>
-        <button className="btn" onClick={() => window.print()}>Print for your doctor</button>
+        <button className="btn" onClick={() => window.print()}>Print</button>
         <button className="btn ghost" onClick={exportJson}>Export data</button>
         <button
           className="btn danger"

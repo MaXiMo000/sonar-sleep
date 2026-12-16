@@ -14,7 +14,10 @@ import { apiGuard, securityHeaders } from './security.ts'
 
 export type Config = {
   origin: string
-  trustProxy: boolean
+  /** Reverse proxies in front of the app that append to X-Forwarded-For. */
+  proxyHops: number
+  /** False in demo mode: no sign-in, sync or reminders, so the server stores nothing. */
+  accounts: boolean
   vapid: Vapid | null
   google: GoogleConfig | null
   /** Built frontend to serve, or null in development (Vite serves it). */
@@ -26,19 +29,21 @@ export function createApp(db: DB, cfg: Config) {
   const auth = createAuth(db, cfg.origin)
 
   app.use('*', securityHeaders(cfg.origin.startsWith('https://')))
-  app.use('/api/*', apiGuard(cfg.origin, cfg.trustProxy))
+  app.use('/api/*', apiGuard(cfg.origin, cfg.proxyHops))
   app.use('/api/*', bodyLimit({ maxSize: 1024 * 1024, onError: (c) => fail(c, 413, 'Request too large') }))
 
   app.get('/api/health', (c) => c.json({ ok: true }))
   app.get('/api/me', (c) => {
-    const user = auth.currentUser(c)
-    return c.json({ user: user && profile(db, user.id), pushKey: cfg.vapid?.publicKey ?? null, googleSignIn: !!cfg.google })
+    const user = cfg.accounts ? auth.currentUser(c) : null
+    return c.json({ user: user && profile(db, user.id), pushKey: cfg.vapid?.publicKey ?? null, googleSignIn: !!cfg.google, accounts: cfg.accounts })
   })
-  app.delete('/api/me', auth.requireUser, auth.deleteAccount)
-  if (cfg.google) app.route('/api/auth/google', googleRoutes(db, cfg.origin, cfg.google, auth))
-  app.route('/api/auth', auth.routes)
-  app.route('/api/nights', nightRoutes(db, auth.requireUser))
-  app.route('/api/push', pushRoutes(db, cfg.vapid, auth.requireUser))
+  if (cfg.accounts) {
+    app.delete('/api/me', auth.requireUser, auth.deleteAccount)
+    if (cfg.google) app.route('/api/auth/google', googleRoutes(db, cfg.origin, cfg.google, auth))
+    app.route('/api/auth', auth.routes)
+    app.route('/api/nights', nightRoutes(db, auth.requireUser))
+    app.route('/api/push', pushRoutes(db, cfg.vapid, auth.requireUser))
+  }
   app.all('/api/*', (c) => fail(c, 404, 'Not found'))
 
   if (cfg.staticDir) {

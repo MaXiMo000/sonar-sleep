@@ -13,13 +13,25 @@ const RETURNS: Record<string, Message> = {
 
 /** Sign in and create an account, with Google or a passkey. */
 export function Account({ status }: { status?: string }) {
-  const { user, googleSignIn, online, loaded } = account.use()
+  const { user, googleSignIn, online, loaded, accounts } = account.use()
   const [mode, setMode] = useState<'signin' | 'create'>('signin')
   const [name, setName] = useState('')
   const { busy, msg, run } = useAction()
   const shown = msg ?? (status ? RETURNS[status] : undefined)
 
   if (!loaded) return <main className="screen" aria-busy="true" />
+
+  if (!accounts)
+    return (
+      <main className="screen account">
+        <Header title="Account" back="#/settings" />
+        <section className="empty">
+          <p className="display">Accounts are off here.</p>
+          <p className="muted">This is a demo server, so it doesn’t keep accounts or sync nights. Everything else works, and your nights stay on this device.</p>
+          <a className="btn primary" href="#/tonight">Continue</a>
+        </section>
+      </main>
+    )
 
   if (user)
     return (
@@ -77,7 +89,9 @@ export function Account({ status }: { status?: string }) {
           </form>
         )}
       </section>
-      <p className="muted center-block">An account is optional. Without one, your nights stay on this device.</p>
+      <p className="muted center-block">
+        An account is optional. Without one, your nights stay on this device. <a className="link" href="#/privacy">What an account stores</a>
+      </p>
     </main>
   )
 }
