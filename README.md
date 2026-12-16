@@ -16,7 +16,7 @@ No wearable, no camera, no app store. It's an installable web app.
 - **Share your night:** a poster of the night's breathing ridgeline and headline numbers, shared through the phone's share sheet.
 - **Streaks and insights:** nights in a row, your best night, and this week compared with last week.
 - **Local-first:** nights are stored in IndexedDB and checkpointed every minute, and a night cut short by a crash is recovered.
-- **Optional account:** sign in with Google or a passkey (no passwords) to sync nights across devices. Accounts can hold several passkeys.
+- **Optional account:** sign in with Google or a passkey (no passwords) to sync nights across devices. Accounts can hold several passkeys. Sync never loses a night: deletions travel as tombstones, a night the server is missing is uploaded again instead of deleted, and each night stays with the account it was recorded under.
 - **Notifications:** bedtime reminders via Web Push, a "good morning" alert, and a warning if tracking is interrupted.
 - **Installable PWA:** works fully offline after the first visit, cleans up old builds automatically, has home-screen shortcuts (Tonight, Breathe, History), and supports light and dark themes.
 

@@ -80,6 +80,24 @@ test('stores nights per user and hides other users’ nights', async () => {
   assert.deepEqual(((await (await req('/api/nights', { cookie: b.cookie })).json()) as { nights: unknown[] }).nights, [])
 })
 
+test('a deleted night leaves a tombstone that its owner sees and that blocks re-uploads', async () => {
+  const { req, login, db } = setup()
+  const a = login('a')
+  const b = login('b')
+  const n = night()
+  const list = async (cookie: string) => (await (await req('/api/nights', { cookie })).json()) as { nights: { id: string }[]; deleted: string[] }
+  await req(`/api/nights/${n.id}`, { method: 'PUT', cookie: a.cookie, body: JSON.stringify(n) })
+  await req(`/api/nights/${n.id}`, { method: 'DELETE', cookie: b.cookie }) // not b's: no effect
+  assert.deepEqual(await list(b.cookie), { nights: [], deleted: [] })
+  assert.equal((await req(`/api/nights/${n.id}`, { method: 'DELETE', cookie: a.cookie })).status, 200)
+  assert.deepEqual(await list(a.cookie), { nights: [], deleted: [n.id] })
+  // A device that missed the deletion cannot bring the night back.
+  assert.equal((await req(`/api/nights/${n.id}`, { method: 'PUT', cookie: a.cookie, body: JSON.stringify(n) })).status, 410)
+  // Deleting the account removes its tombstones too.
+  await req('/api/me', { method: 'DELETE', cookie: a.cookie })
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM deleted_nights').get() as { n: number }).n, 0)
+})
+
 test('rejects malformed nights', async () => {
   const { req, login } = setup()
   const { cookie } = login('a')

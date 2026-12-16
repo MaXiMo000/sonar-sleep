@@ -1,7 +1,14 @@
 // Nights live on the device first (IndexedDB); the server only mirrors them.
 import type { Night } from '../sonar/night.ts'
 
-export type LocalNight = Night & { synced?: boolean; partial?: boolean }
+export type LocalNight = Night & {
+  /** Account the night belongs to; unset for nights recorded while signed out. */
+  owner?: string
+  /** Set by older versions, which synced nights without recording the account. */
+  synced?: boolean
+  /** A checkpoint of the night in progress. */
+  partial?: boolean
+}
 
 let dbp: Promise<IDBDatabase> | null = null
 function open() {

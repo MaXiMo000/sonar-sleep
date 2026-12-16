@@ -49,9 +49,12 @@ function nextTime(hhmm: string, from = Date.now()) {
   return d.getTime()
 }
 
+/** The account a night recorded now belongs to (none when signed out). */
+const owner = () => account.get().user?.id
+
 async function checkpoint() {
   if (!recorder) return
-  await putNight({ ...recorder.toNight(nightId, Date.now(), false), partial: true })
+  await putNight({ ...recorder.toNight(nightId, Date.now(), false), owner: owner(), partial: true })
 }
 
 /** Starts the sonar with the current settings and publishes what it is using. */
@@ -129,7 +132,7 @@ export async function endNight({ byAlarm = false, discard = false } = {}): Promi
   try {
     if (discard) await deleteLocalNight(nightId) // drop any checkpoint too
     else if (rec && rec.seconds >= 60) {
-      await putNight(rec.toNight(nightId, Date.now()))
+      await putNight({ ...rec.toNight(nightId, Date.now()), owner: owner() })
       id = nightId
       if (account.get().user) void sync().catch(() => {})
     }
