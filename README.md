@@ -60,7 +60,14 @@ server/
   push.ts         push subscriptions and bedtime reminders
   db.ts           SQLite schema
   schemas.ts      request validation
-test/             pipeline simulation, API security, Google sign-in, sync, breathing and insight tests
+scripts/
+  bland-altman.ts agreement with a reference recording (see docs/validation.md)
+  dev.ts          API and Vite dev servers together
+  icons.ts        app icons
+docs/
+  validation.md   protocol for checking the app against a reference
+test/             simulated bedroom and nights, API security, Google sign-in, sync, breathing,
+                  insight and agreement-script tests
 ```
 
 Data flows one way: microphone frames → `RangeProfiler` → `Tracker` samples → `Recorder` (4 Hz trace) → `analyze` → a `Night`, stored in IndexedDB and optionally synced.
@@ -188,13 +195,26 @@ Put it behind an HTTPS reverse proxy (Caddy, nginx, a platform load balancer) an
 ## Tests
 
 ```bash
-npm test          # signal-processing simulation + API security tests
+npm test          # sonar simulation, night analysis, API, sync and analysis-script tests
 npm run typecheck
 ```
 
-The sonar tests simulate a bedroom (a direct speaker-to-mic path, a wall, and a breathing chest that stops for 25 s) through the full pipeline. They check the breathing rate, distance, millimetre amplitude, the dip the stop causes, crash recovery, and tracking under slight speaker/mic clock drift.
+The sonar tests run the whole pipeline on a simulated bedroom (`test/sim.ts`): the phone's direct speaker-to-mic path, a wall, and a breathing chest 0.8 m away. In every run at least 90% of samples after the first 40 s must carry a breathing trace with a rate within 1 breath/min, and the median rate must be within 0.25 breaths/min. Tested:
 
-Tracking keeps working through a dropped audio block every few seconds and through tens of ppm of speaker/mic clock drift; both are tested.
+| Condition | Values |
+| --- | --- |
+| Breathing rate | 7, 10, 15, 20, 30 and 40 breaths/min |
+| Chest movement | ±0.5, ±1, ±4 and ±8 mm |
+| Echo against microphone noise, per audio sample | +16, 0 and −20 dB; ±0.5 mm at −10 dB |
+| Speaker/mic clock drift | −100, +10, +100 and +500 ppm |
+| Dropped audio | one 128-sample block every 3 s |
+| Band | Silent (18–22 kHz) and Strong (16–20 kHz) |
+
+Also tested: a 25 s stop in breathing reads as one deep dip, distance and millimetre amplitude are right, a crash checkpoint recovers to the same report, and a roll-over is flagged as movement, after which tracking resumes 6 cm further away.
+
+The night analysis runs on synthetic 8-hour nights: breathing that wanders in rate and depth, varies breath to breath, sensor noise, and a movement every 25–55 minutes. Calm nights report no dips. Planted dips of 15–60 s removing 45–100% of the breathing are all found, in the right depth class, within 3 s of their start and 6 s of their length. Dips longer than about a minute read shorter, because the 2-minute baseline starts to include them.
+
+All of this is simulated. It shows the signal processing does what it should, not how accurate the app is on real people. [docs/validation.md](docs/validation.md) is a five-night protocol against a chest belt or counted video, and `scripts/bland-altman.ts` analyses it.
 
 ## License
 
