@@ -776,6 +776,16 @@ h2 {
   color: #8a93a8;
 }
 
+/* Sonar stopped, or the screen can't stay on: readable at a glance, still dim. */
+.night-alert {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: 300px;
+  font-size: 13px;
+  color: #a8784a;
+}
+
 .night-controls {
   display: flex;
   flex-direction: column;

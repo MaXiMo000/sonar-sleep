@@ -10,7 +10,7 @@ No wearable, no camera, no app store. It's an installable web app.
 
 - **Ultrasonic FMCW sonar in the browser:** an AudioWorklet chirp generator, dechirp + FFT range profiles, automatic chest-bin selection, and phase tracking with circle-fit centring.
 - **Live calibration:** a sonar scope showing where movement is, a live breathing waveform in millimetres, distance, rate and signal quality.
-- **Night mode:** a near-black screen with a dim clock and an orb that breathes with you, a wake lock, hold-to-end, and a gentle wake alarm.
+- **Night mode:** a near-black screen with a dim clock and an orb that breathes with you, a wake lock, hold-to-end, and a gentle wake alarm. A watchdog restarts the sonar if the phone stops it (suspended audio, a call taking the microphone) and shows "Sonar stopped", with a notification, when it can't. Night mode also warns when the browser won't keep the screen on.
 - **Morning report:** breathing rate, dips in breathing depth per hour, a rate timeline, a breathing-depth ridgeline, and expandable snippets around each dip. You can print it or export the data.
 - **Breathe:** guided wind-down breathing (Calm, Box, 4-7-8). With sonar on, a second ring shows your real breathing, and you get a score for how closely you followed the guide.
 - **Share your night:** a poster of the night's breathing ridgeline and headline numbers, shared through the phone's share sheet.
@@ -42,9 +42,9 @@ src/
     night.ts      overnight recorder and analysis (dips, rates, depth)
     breath.ts     guided breathing patterns and the follow score
     engine.ts     Web Audio plumbing: speaker, microphone, worklet
-  session.ts      the night in progress: engine, wake lock, checkpoints, alarm
+  session.ts      the night in progress: engine, watchdog, wake lock, checkpoints, alarm
   lib/            app services: API and sync rules, IndexedDB, settings,
-                  notifications, wake lock, insights, share poster
+                  notifications, wake lock, sonar watchdog, insights, share poster
   components/     reusable UI and canvas charts
   screens/        one file per screen (Tonight, Live, Night, Breathe, Report, History, Settings, Account)
 public/

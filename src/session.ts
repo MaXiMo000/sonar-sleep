@@ -1,11 +1,13 @@
 // The night in progress: owns the audio engine, the recorder, the wake lock,
-// checkpoints to IndexedDB, and the wake alarm.
+// checkpoints to IndexedDB, the watchdog that restarts a stalled sonar, and
+// the wake alarm.
 import { account, nightsChanged, sync } from './lib/api.ts'
 import { deleteLocalNight, putNight } from './lib/db.ts'
 import { notifyLocal } from './lib/notify.ts'
 import { settings, updateSettings } from './lib/settings.ts'
 import { createStore } from './lib/store.ts'
 import { keepAwake } from './lib/wakeLock.ts'
+import { Watchdog, type SonarHealth } from './lib/watchdog.ts'
 import { metersPerBin, type Sample } from './sonar/dsp.ts'
 import { playChime, startEngine, type Engine, type SonarBand } from './sonar/engine.ts'
 import { Recorder } from './sonar/night.ts'
@@ -24,7 +26,11 @@ export const session = createStore<{
   mpb: number
   /** What the running sonar is using, for the signal details panel. */
   sonar: { sampleRate: number; f0: number; f1: number; mic: Engine['mic'] } | null
-}>({ status: 'idle', error: null, startedAt: null, alarmAt: null, morning: null, mpb: 0.043, sonar: null })
+  /** Whether the running sonar is producing samples. */
+  health: SonarHealth
+  /** False when the browser won't keep the screen on, which can pause the sonar. */
+  screenOn: boolean
+}>({ status: 'idle', error: null, startedAt: null, alarmAt: null, morning: null, mpb: 0.043, sonar: null, health: 'ok', screenOn: true })
 
 /** Latest tracker sample (~9 per second). Only live views subscribe to it. */
 export const live = createStore<Sample | null>(null)
@@ -34,6 +40,8 @@ let recorder: Recorder | null = null
 let nightId = ''
 let timers: number[] = []
 let releaseAwake = () => {}
+let watchdog: Watchdog | null = null
+let restarting = false
 
 function onVisibility() {
   if (session.get().status === 'running' && document.visibilityState === 'hidden')
@@ -60,29 +68,59 @@ async function checkpoint() {
 /** Starts the sonar with the current settings and publishes what it is using. */
 async function openSonar() {
   const { gain, band } = settings.get()
-  engine = await startEngine((sample) => {
-    recorder?.add(Date.now(), sample)
+  const started = await startEngine((sample) => {
+    const now = Date.now()
+    recorder?.add(now, sample)
     live.set(sample)
+    watchdog?.sample(now)
+    if (session.get().health !== 'ok') session.set((s) => ({ ...s, health: 'ok', error: null }))
   }, { gain, band })
-  const b = engine.band
-  session.set((s) => ({ ...s, mpb: metersPerBin(b), sonar: { sampleRate: b.sampleRate, f0: b.f0, f1: b.f1, mic: engine!.mic } }))
+  // The night may have ended while the microphone was opening.
+  if (!recorder) {
+    await started.stop().catch(() => {})
+    return
+  }
+  engine = started
+  const b = started.band
+  session.set((s) => ({ ...s, mpb: metersPerBin(b), sonar: { sampleRate: b.sampleRate, f0: b.f0, f1: b.f1, mic: started.mic } }))
 }
 
 /** Received loudness per 1 kHz band from the running sonar (empty when stopped). */
 export const sonarLevels = () => engine?.levels() ?? []
 
-/** Switches the sonar band while calibrating; the night's recording carries on. */
-export async function switchBand(band: SonarBand) {
-  updateSettings({ band })
-  if (session.get().status !== 'running' || !engine) return
-  await engine.stop().catch(() => {})
-  engine = null
+/** Replaces the sonar with a fresh one; the night's recording carries on. */
+export async function restartSonar() {
+  if (restarting || session.get().status !== 'running') return
+  restarting = true
   live.set(null)
   try {
+    await engine?.stop().catch(() => {})
+    engine = null
     await openSonar()
   } catch (e) {
     session.set((s) => ({ ...s, error: e instanceof Error ? e.message : 'Could not restart the sonar' }))
+  } finally {
+    restarting = false
   }
+}
+
+/** Switches the sonar band while calibrating; the night's recording carries on. */
+export async function switchBand(band: SonarBand) {
+  updateSettings({ band })
+  await restartSonar()
+}
+
+/** Every few seconds of a night: restarts a silent sonar, and tells the sleeper when it stays silent. */
+function watch() {
+  if (!watchdog) return
+  const { health, restart } = watchdog.check(Date.now())
+  const was = session.get().health
+  // Don't keep showing a breathing rate that is no longer measured.
+  if (health !== 'ok' && live.get()) live.set(null)
+  if (health !== was) session.set((s) => ({ ...s, health }))
+  if (health === 'stopped' && was !== 'stopped')
+    void notifyLocal('Sonar stopped', 'Tracking has paused. Open Sonar Sleep and tap Restart sonar.', '/#/night', 'paused')
+  if (restart) void restartSonar()
 }
 
 export async function startNight() {
@@ -94,13 +132,15 @@ export async function startNight() {
     recorder = new Recorder(start)
     nightId = crypto.randomUUID()
     await openSonar()
-    releaseAwake = keepAwake()
+    watchdog = new Watchdog(Date.now())
+    releaseAwake = keepAwake((screenOn) => session.set((s) => ({ ...s, screenOn })))
     document.addEventListener('visibilitychange', onVisibility)
     const alarmAt = alarm ? nextTime(wake, start) : null
     timers = [
       window.setInterval(() => void checkpoint(), 60_000),
       window.setInterval(() => {
         if (alarmAt && Date.now() >= alarmAt) void endNight({ byAlarm: true })
+        else watch()
       }, 5_000),
     ]
     session.set((s) => ({ ...s, status: 'running', startedAt: start, alarmAt }))
@@ -121,8 +161,10 @@ export function setGain(g: number) {
 export async function endNight({ byAlarm = false, discard = false } = {}): Promise<string | null> {
   timers.forEach(clearInterval)
   timers = []
+  watchdog = null
   document.removeEventListener('visibilitychange', onVisibility)
   releaseAwake()
+  session.set((s) => ({ ...s, health: 'ok', screenOn: true }))
   await engine?.stop().catch(() => {})
   engine = null
   const rec = recorder

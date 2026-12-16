@@ -63,6 +63,11 @@ export async function startEngine(onSample: (s: Sample) => void, opts: { gain: n
     const s = tracker.push(e.data)
     if (s) onSample(s)
   }
+  // The browser can suspend audio (Safari also has "interrupted", for calls); resume at once
+  // where it allows. Anything this can't fix stops the samples, and the session's watchdog restarts the sonar.
+  ctx.onstatechange = () => {
+    if (ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => {})
+  }
   await ctx.resume()
   const settings = stream.getAudioTracks()[0]?.getSettings() ?? {}
   return {
