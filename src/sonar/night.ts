@@ -1,11 +1,16 @@
 // Night recording and offline analysis: turns the live tracker output into a
-// compact 4 Hz breathing trace, then finds breathing pauses and rates.
+// compact 4 Hz breathing trace, then measures breathing rate and dips in
+// breathing depth. These are the app's own measures, not clinical scoring.
 
 import { autocorrPeak, type Sample } from './dsp.ts'
 
 export const WAVE_FS = 4
 const NO_SIGNAL = -32768
 
+/**
+ * A dip: breathing depth at least 30% below the minutes before, for 10–120 s.
+ * `pause` marks a deep dip, 70% or more (the name is kept for stored nights).
+ */
 export type NightEvent = { t: number; dur: number; kind: 'pause' | 'shallow' }
 
 export type Summary = {
@@ -15,9 +20,9 @@ export type Summary = {
   /** Breaths per minute for each minute of the night (null = not measured). */
   perMinute: (number | null)[]
   events: NightEvent[]
-  /** Estimated pauses + shallow-breathing events per tracked hour. */
+  /** Dips per tracked hour. */
   eventsPerHour: number | null
-  /** Longest event in seconds. */
+  /** Longest dip in seconds. */
   longest: number
   /** Minutes with body movement. */
   restless: number
@@ -146,10 +151,10 @@ const median = (a: number[]) => {
 }
 
 /**
- * Finds events where breathing amplitude drops ≥30% below the preceding
- * 2-minute baseline for 10–120 s (the clinical hypopnea/apnea durations).
- * A drop below 30% of baseline counts as a pause. Longer drops are treated
- * as the sleeper leaving the bed, not as an event.
+ * Finds dips where breathing amplitude drops ≥30% below the preceding
+ * 2-minute baseline for 10–120 s. A drop to under 30% of baseline is marked
+ * as a deep dip (`pause`). Longer drops are treated as the sleeper leaving
+ * the bed, not as a dip.
  */
 export function analyze(wave: Float32Array, moving: Uint8Array, fs = WAVE_FS): Summary {
   const n = wave.length
@@ -233,13 +238,4 @@ export function analyze(wave: Float32Array, moving: Uint8Array, fs = WAVE_FS): S
     longest: events.reduce((a, e) => Math.max(a, e.dur), 0),
     restless: restlessSet.size,
   }
-}
-
-/** Plain-language band for the events-per-hour estimate (AHI-style cut-offs). */
-export function severity(eph: number | null): { label: string; tone: 'good' | 'mild' | 'warn' | 'bad' | 'none' } {
-  if (eph === null) return { label: 'Not enough data', tone: 'none' }
-  if (eph < 5) return { label: 'Typical', tone: 'good' }
-  if (eph < 15) return { label: 'Mild', tone: 'mild' }
-  if (eph < 30) return { label: 'Moderate', tone: 'warn' }
-  return { label: 'Severe', tone: 'bad' }
 }

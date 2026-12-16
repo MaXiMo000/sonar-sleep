@@ -5,7 +5,6 @@ import { settings as settingsStore, updateSettings } from '../lib/settings.ts'
 import { fmtDay, fmtDur } from '../lib/format.ts'
 import { insights } from '../lib/insights.ts'
 import { session, startNight } from '../session.ts'
-import { severity } from '../sonar/night.ts'
 import { go, Notice, Toggle } from '../components/ui.tsx'
 
 function greeting() {
@@ -39,7 +38,6 @@ export function Tonight() {
     await startNight()
     if (session.get().status === 'running') go('#/live')
   }
-  const sev = last ? severity(last.summary.eventsPerHour) : null
   return (
     <main className="screen tonight">
       <p className="eyebrow">{new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}</p>
@@ -112,7 +110,7 @@ export function Tonight() {
             <p className="big">{fmtDur(last.summary.tracked)}</p>
             <p className="muted">{last.summary.rate ? `${last.summary.rate.avg} breaths/min` : 'Breathing not measured'}</p>
           </div>
-          {sev && <span className={`chip ${sev.tone}`}>{last.summary.eventsPerHour ?? '–'}/h · {sev.label}</span>}
+          <span className="chip">{last.summary.eventsPerHour ?? '–'} dips/h</span>
         </a>
       )}
     </main>

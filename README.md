@@ -1,17 +1,17 @@
 # Sonar Sleep
 
-Turn a phone into a contact-free breathing monitor. Sonar Sleep plays inaudible chirps (18–22 kHz) from the phone's speaker and listens to their echoes. From the echo's phase it measures your chest moving by a few millimetres from about a metre away. In the morning you get a report: breathing rate, breathing pauses and shallow-breathing events, restlessness, and the whole night drawn as a ridgeline.
+Turn a phone into a contact-free breathing monitor. Sonar Sleep plays inaudible chirps (18–22 kHz) from the phone's speaker and listens to their echoes. From the echo's phase it measures your chest moving by a few millimetres from about a metre away. In the morning you get a report: breathing rate, dips in breathing depth, restlessness, and the whole night drawn as a ridgeline.
 
 No wearable, no camera, no app store. It's an installable web app.
 
-> Sonar Sleep is a screening aid, not a medical device. It cannot diagnose sleep apnea.
+> **Not a medical device.** Sonar Sleep is a general-wellness and research project. It measures chest movement, not airflow, and it does not detect, diagnose, screen for or rule out any condition, including sleep apnea. Its measures have not been clinically validated. Talk to a doctor about any health concern.
 
 ## Features
 
 - **Ultrasonic FMCW sonar in the browser:** an AudioWorklet chirp generator, dechirp + FFT range profiles, automatic chest-bin selection, and phase tracking with circle-fit centring.
 - **Live calibration:** a sonar scope showing where movement is, a live breathing waveform in millimetres, distance, rate and signal quality.
 - **Night mode:** a near-black screen with a dim clock and an orb that breathes with you, a wake lock, hold-to-end, and a gentle wake alarm.
-- **Morning report:** events per hour with AHI-style bands, a rate timeline, a breathing-depth ridgeline, and expandable event snippets. You can print it for a doctor or export the data.
+- **Morning report:** breathing rate, dips in breathing depth per hour, a rate timeline, a breathing-depth ridgeline, and expandable snippets around each dip. You can print it or export the data.
 - **Breathe:** guided wind-down breathing (Calm, Box, 4-7-8). With sonar on, a second ring shows your real breathing, and you get a score for how closely you followed the guide.
 - **Share your night:** a poster of the night's breathing ridgeline and headline numbers, shared through the phone's share sheet.
 - **Streaks and insights:** nights in a row, your best night, and this week compared with last week.
@@ -25,9 +25,13 @@ No wearable, no camera, no app store. It's an installable web app.
 1. A 1024-sample linear chirp (18–22 kHz) plays on repeat. Each microphone frame is aligned to the chirp period.
 2. Each frame is mixed with the chirp and Fourier-transformed. Every FFT bin is a range of ~4.3 cm.
 3. Frames are cut where the direct speaker-to-mic sound arrives, not where the speaker started, and every echo's phase is measured relative to it. Phones often drop audio blocks and run the speaker and mic on slightly different clocks; cut this way, every echo keeps a fixed delay from the frame start, so neither problem reaches the tracker. The tracker picks the range bin with the strongest periodic motion in the breathing band (6–40 breaths/min). It fits a circle to that bin's I/Q trajectory and converts phase to displacement: `mm = Δφ · λ / 4π`.
-4. Overnight, breathing depth is compared with a 2-minute baseline. A drop of at least 30% lasting 10–120 s is an event, and a drop of 70% or more is a pause.
+4. Overnight, breathing depth is compared with a 2-minute baseline. A drop of at least 30% lasting 10–120 s is a dip, and a drop of 70% or more is a deep dip. These are the app's own measures of chest movement. They are not clinical scoring rules, which use airflow and oxygen sensors (an apnea, for example, is a drop in airflow of at least 90%).
 
 Raw audio never leaves the device.
+
+## Prior work
+
+Tracking breathing with a phone's own speaker and microphone was shown by [ApneaApp](https://homes.cs.washington.edu/~gshyam/Papers/apneaapp.pdf): R. Nandakumar, S. Gollakota and N. F. Watson, "Contactless Sleep Apnea Detection on Smartphones", MobiSys 2015 ([doi:10.1145/2742647.2742674](https://doi.org/10.1145/2742647.2742674)). It used FMCW sonar on Android phones and was evaluated against sleep studies in a clinic. Sonar Sleep is an independent web implementation of the same idea (FMCW chirps, range bins, chest phase tracking) and is not affiliated with that work.
 
 ## Project layout
 
@@ -35,7 +39,7 @@ Raw audio never leaves the device.
 src/
   sonar/          signal processing, no UI (runs in the browser and in tests)
     dsp.ts        chirp, dechirp + FFT range profiles, breathing tracker
-    night.ts      overnight recorder and analysis (events, rates, depth)
+    night.ts      overnight recorder and analysis (dips, rates, depth)
     breath.ts     guided breathing patterns and the follow score
     engine.ts     Web Audio plumbing: speaker, microphone, worklet
   session.ts      the night in progress: engine, wake lock, checkpoints, alarm
@@ -188,7 +192,7 @@ npm test          # signal-processing simulation + API security tests
 npm run typecheck
 ```
 
-The sonar tests simulate a bedroom (a direct speaker-to-mic path, a wall, and a breathing chest that stops for 25 s) through the full pipeline. They check the breathing rate, distance, millimetre amplitude, the detected pause, crash recovery, and tracking under slight speaker/mic clock drift.
+The sonar tests simulate a bedroom (a direct speaker-to-mic path, a wall, and a breathing chest that stops for 25 s) through the full pipeline. They check the breathing rate, distance, millimetre amplitude, the dip the stop causes, crash recovery, and tracking under slight speaker/mic clock drift.
 
 Tracking keeps working through a dropped audio block every few seconds and through tens of ppm of speaker/mic clock drift; both are tested.
 

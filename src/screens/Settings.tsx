@@ -125,9 +125,9 @@ export function Settings() {
       <section className="card about">
         <h2>How it works</h2>
         <p className="muted">
-          Your phone’s speaker plays chirps from 18 to 22 kHz, above what most adults can hear. The microphone records their echoes, and the app measures your chest moving by a few millimetres from the echo’s phase. Breathing that drops by 30% or more for at least 10 seconds counts as an event.
+          Your phone’s speaker plays chirps from 18 to 22 kHz, above what most adults can hear. The microphone records their echoes, and the app measures your chest moving by a few millimetres from the echo’s phase. Breathing that is at least 30% shallower than in the minutes before, for 10 seconds or more, counts as a dip.
         </p>
-        <p className="muted">Not a medical device. It cannot diagnose sleep apnea. Talk to a doctor about any concerns.</p>
+        <p className="muted">Not a medical device: it can’t detect, diagnose or rule out any condition. Talk to a doctor about any concerns.</p>
       </section>
     </main>
   )
