@@ -95,14 +95,20 @@ export async function sync() {
   const [remote, local] = await Promise.all([call<{ nights: { id: string }[]; deleted: string[] }>('GET', '/api/nights'), allNights()])
   const plan = planSync(local, { ids: new Set(remote.nights.map((r) => r.id)), deleted: new Set(remote.deleted) }, user)
   const byId = new Map(local.map((n) => [n.id, n]))
-  const own = (id: string) => putNight({ ...byId.get(id)!, owner: user })
+  const own = (id: string) => putNight({ ...byId.get(id)!, owner: user, synced: true })
+  // Requests carry whoever is signed in now: stop if that changed, so nights never reach another account.
+  const still = () => account.get().user?.id === user
   for (const id of plan.upload) {
+    if (!still()) break
     await call('PUT', `/api/nights/${id}`, toServer(byId.get(id)!))
     await own(id)
   }
   for (const id of plan.tag) await own(id)
   for (const id of plan.drop) await deleteLocalNight(id)
-  for (const id of plan.download) await putNight({ ...(await call<Night>('GET', `/api/nights/${id}`)), owner: user })
+  for (const id of plan.download) {
+    if (!still()) break
+    await putNight({ ...(await call<Night>('GET', `/api/nights/${id}`)), owner: user, synced: true })
+  }
   nightsChanged.set((v) => v + 1)
 }
 

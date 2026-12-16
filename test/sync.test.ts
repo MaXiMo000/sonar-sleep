@@ -12,8 +12,14 @@ test('a server that lost its data gets the nights back instead of emptying the d
 })
 
 test('a night deleted on another device is dropped here, not uploaded again', () => {
-  const local = [{ id: 'gone', owner: 'u1' }, { id: 'kept', owner: 'u1' }]
+  const local = [{ id: 'gone', owner: 'u1', synced: true }, { id: 'kept', owner: 'u1', synced: true }]
   assert.deepEqual(planSync(local, server(['kept', 'from-phone-2'], ['gone']), 'u1'), { ...none, drop: ['gone'], download: ['from-phone-2'] })
+})
+
+test('a newer copy of a night the server already has is uploaded again', () => {
+  // Another tab synced tonight's checkpoint; the full night saved in the morning replaces it.
+  const local = [{ id: 'tonight', owner: 'u1' }, { id: 'last-night', owner: 'u1', synced: true }]
+  assert.deepEqual(planSync(local, server(['tonight', 'last-night']), 'u1'), { ...none, upload: ['tonight'] })
 })
 
 test("another account's nights are never uploaded, deleted or taken over", () => {

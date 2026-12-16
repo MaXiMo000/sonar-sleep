@@ -7,7 +7,8 @@ import type { LocalNight } from './db.ts'
  *   or else to the first account it syncs to. It never syncs to another one.
  * - Only the server's record of a deletion removes a night from the device.
  *   A night the server is missing is uploaded again, so a server that lost
- *   its data can never empty the device.
+ *   its data can never empty the device. So is a copy newer than the
+ *   server's (the finished night, after another tab synced its checkpoint).
  * - Nights synced by older versions belong to the account whose server list
  *   has them; any other stays on the device only.
  */
@@ -19,7 +20,7 @@ export function planSync(local: Pick<LocalNight, 'id' | 'owner' | 'synced' | 'pa
     const owner = n.owner ?? (n.synced && !known ? null : user)
     if (owner !== user) continue
     if (remote.deleted.has(n.id)) plan.drop.push(n.id)
-    else if (!remote.ids.has(n.id)) plan.upload.push(n.id)
+    else if (!remote.ids.has(n.id) || !n.synced) plan.upload.push(n.id)
     else if (n.owner !== user) plan.tag.push(n.id)
   }
   const localIds = new Set(local.map((n) => n.id))
