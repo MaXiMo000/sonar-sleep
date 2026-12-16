@@ -24,8 +24,8 @@ No wearable, no camera, no app store. It's an installable web app.
 
 1. A 1024-sample linear chirp (18–22 kHz) plays on repeat. Each microphone frame is aligned to the chirp period.
 2. Each frame is mixed with the chirp and Fourier-transformed. Every FFT bin is a range of ~4.3 cm.
-3. Frames are cut where the direct speaker-to-mic sound arrives, not where the speaker started, and every echo's phase is measured relative to it. Phones often drop audio blocks and run the speaker and mic on slightly different clocks; cut this way, every echo keeps a fixed delay from the frame start, so neither problem reaches the tracker. The tracker picks the range bin with the strongest periodic motion in the breathing band (6–40 breaths/min). It fits a circle to that bin's I/Q trajectory and converts phase to displacement: `mm = Δφ · λ / 4π`.
-4. Overnight, breathing depth is compared with a 2-minute baseline. A drop of at least 30% lasting 10–120 s is a dip, and a drop of 70% or more is a deep dip. These are the app's own measures of chest movement. They are not clinical scoring rules, which use airflow and oxygen sensors (an apnea, for example, is a drop in airflow of at least 90%).
+3. Frames are cut where the direct speaker-to-mic sound arrives, not where the speaker started, and every echo's phase is measured relative to it. Phones often drop audio blocks and run the speaker and mic on slightly different clocks; cut this way, every echo keeps a fixed delay from the frame start, so neither problem reaches the tracker. After a lost block the direct sound arrives early, so the tracker looks for it on both sides of the cut, steps back, and counts the skipped frame as elapsed time, which keeps the breathing rate exact. The tracker picks the range bin with the strongest periodic motion in the breathing band (6–40 breaths/min). It fits a circle to that bin's I/Q trajectory and converts phase to displacement: `mm = Δφ · λ / 4π`.
+4. Overnight, breathing depth is compared with a 2-minute baseline, which starts again after every movement (a new sleeping position changes how much breathing the sonar sees). A drop of at least 30% lasting 10–120 s is a dip, and a drop of 70% or more is a deep dip. These are the app's own measures of chest movement. They are not clinical scoring rules, which use airflow and oxygen sensors (an apnea, for example, is a drop in airflow of at least 90%).
 
 Raw audio never leaves the device.
 
@@ -207,12 +207,12 @@ The sonar tests run the whole pipeline on a simulated bedroom (`test/sim.ts`): t
 | Chest movement | ±0.5, ±1, ±4 and ±8 mm |
 | Echo against microphone noise, per audio sample | +16, 0 and −20 dB; ±0.5 mm at −10 dB |
 | Speaker/mic clock drift | −100, +10, +100 and +500 ppm |
-| Dropped audio | one 128-sample block every 3 s |
+| Dropped audio | one 128-sample block every 0.5, 2 or 3 s |
 | Band | Silent (18–22 kHz) and Strong (16–20 kHz) |
 
-Also tested: a 25 s stop in breathing reads as one deep dip, distance and millimetre amplitude are right, a crash checkpoint recovers to the same report, and a roll-over is flagged as movement, after which tracking resumes 6 cm further away.
+Also tested: a 25 s stop in breathing reads as one deep dip, distance and millimetre amplitude are right, a crash checkpoint recovers to the same report, and a roll-over is flagged as movement (an audio glitch is not), after which tracking resumes 6 cm further away.
 
-The night analysis runs on synthetic 8-hour nights: breathing that wanders in rate and depth, varies breath to breath, sensor noise, and a movement every 25–55 minutes. Calm nights report no dips. Planted dips of 15–60 s removing 45–100% of the breathing are all found, in the right depth class, within 3 s of their start and 6 s of their length. Dips longer than about a minute read shorter, because the 2-minute baseline starts to include them.
+The night analysis runs on synthetic 8-hour nights: breathing that wanders in rate and depth, varies breath to breath, sensor noise, and a movement every 25–55 minutes into a position where the sonar sees 0.55–1.8 times as much breathing. Calm nights report no dips. Planted dips of 15–60 s removing 55–100% of the breathing are all found, in the right depth class, within 3 s of their start and 6 s of their length. Dips longer than about a minute read shorter, because the 2-minute baseline starts to include them.
 
 All of this is simulated. It shows the signal processing does what it should, not how accurate the app is on real people. [docs/validation.md](docs/validation.md) is a five-night protocol against a chest belt or counted video, and `scripts/bland-altman.ts` analyses it.
 

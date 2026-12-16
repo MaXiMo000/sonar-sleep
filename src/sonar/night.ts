@@ -178,12 +178,18 @@ export function analyze(wave: Float32Array, moving: Uint8Array, fs = WAVE_FS): S
     amp[i] = 2 * Math.SQRT2 * Math.sqrt(Math.max(0, (ps2[b] - ps2[a]) / c - mean * mean))
   }
 
-  // Baseline: median amplitude over [t-120 s, t-10 s], refreshed every 5 s.
+  // Baseline: median amplitude over [t-120 s, t-10 s], refreshed every 5 s. It never reaches back
+  // past a movement or a 10 s gap in tracking: turning over changes how much breathing the sonar sees.
   const step = fs * 5
   const base = new Float64Array(n).fill(NaN)
+  let settled = 0, scanned = 0, gap = 0
   for (let blk = 0; blk < n; blk += step) {
+    for (; scanned < blk; scanned++) {
+      gap = Number.isFinite(wave[scanned]) ? 0 : gap + 1
+      if (moving[scanned] || gap >= 10 * fs) settled = scanned + 1
+    }
     const vals: number[] = []
-    for (let j = Math.max(0, blk - 120 * fs); j < blk - 10 * fs; j++) if (Number.isFinite(amp[j])) vals.push(amp[j])
+    for (let j = Math.max(settled, blk - 120 * fs); j < blk - 10 * fs; j++) if (Number.isFinite(amp[j])) vals.push(amp[j])
     if (vals.length >= 30 * fs) base.fill(median(vals), blk, Math.min(n, blk + step))
   }
 

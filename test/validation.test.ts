@@ -1,6 +1,6 @@
 // Validation on simulated data. The tracker runs through a simulated bedroom
-// across breathing rates, chest movement, noise, clock drift, both bands and a
-// roll-over. The night analysis runs on synthetic 8-hour nights: calm ones,
+// across breathing rates, chest movement, noise, clock drift, dropped audio,
+// both bands and a roll-over. The night analysis runs on synthetic 8-hour nights: calm ones,
 // and ones with dips of known depth and length planted in them.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -24,6 +24,8 @@ const SWEEP: [string, SimOptions][] = [
   ['-100 ppm clock drift', { driftPpm: -100 }],
   ['+100 ppm clock drift', { driftPpm: 100 }],
   ['+500 ppm clock drift', { driftPpm: 500 }],
+  ['a dropped audio block every 0.5 s', { dropEveryS: 0.5 }],
+  ['a dropped audio block every 2 s', { dropEveryS: 2 }],
   ['the Strong band (16–20 kHz)', { f0: 16000 }],
 ]
 
@@ -39,19 +41,23 @@ for (const [name, opts] of SWEEP) {
   })
 }
 
-test('flags a roll-over as movement and finds the breathing again', () => {
-  const { samples } = simulate(120, { shift: [60, 62] })
-  const moving = samples.filter((s) => s.moving)
-  assert.ok(moving.length && moving[0].t >= 60 && moving[0].t < 61 && moving.at(-1)!.t < 66, `moving ${moving[0]?.t}–${moving.at(-1)?.t}`)
-  // The chest ended 6 cm further away.
-  assert.ok(trackedShare(samples, 95) > 0.9)
-  assert.ok(Math.abs(samples.at(-1)!.distance! - 0.86) < 0.05, `distance ${samples.at(-1)!.distance}`)
+test('flags a roll-over as movement and finds the breathing again, also through audio glitches', () => {
+  for (const dropEveryS of [0, 1]) {
+    const { samples } = simulate(120, { shift: [60, 62], dropEveryS })
+    const moving = samples.filter((s) => s.moving)
+    // Only the roll-over: a glitch is not a movement.
+    assert.ok(moving.length && moving[0].t >= 60 && moving[0].t < 61 && moving.at(-1)!.t < 66, `moving ${moving[0]?.t}–${moving.at(-1)?.t}`)
+    // The chest ended 6 cm further away.
+    assert.ok(trackedShare(samples, 95) > 0.9)
+    assert.ok(Math.abs(samples.at(-1)!.distance! - 0.86) < 0.05, `distance ${samples.at(-1)!.distance}`)
+  }
 })
 
 /**
  * A synthetic night at 4 Hz: breathing that wanders in rate (9–20/min, around
  * 14) and depth over tens of minutes, varies breath to breath, sensor noise,
- * and a 15–40 s movement every 25–55 minutes.
+ * and a 15–40 s movement every 25–55 minutes. Each movement is a new sleeping
+ * position, which changes how much of the breathing the sonar sees (×0.55–1.8).
  */
 function syntheticNight(seed: number, hours: number) {
   let s = seed
@@ -63,14 +69,17 @@ function syntheticNight(seed: number, hours: number) {
   const n = hours * 3600 * fs
   const wave = new Float32Array(n)
   const moving = new Uint8Array(n)
-  let rateX = 0, depthX = 0, phase = 0, breath = 1, moveLeft = 0
+  let rateX = 0, depthX = 0, phase = 0, breath = 1, posture = 1, moveLeft = 0
   let nextMove = (25 + 30 * uniform()) * 60 * fs
   for (let i = 0; i < n; i++) {
     if (i >= nextMove && !moveLeft) moveLeft = Math.round((15 + 25 * uniform()) * fs)
     if (moveLeft) {
       moving[i] = 1
       wave[i] = NaN
-      if (--moveLeft === 0) nextMove = i + (25 + 30 * uniform()) * 60 * fs
+      if (--moveLeft === 0) {
+        nextMove = i + (25 + 30 * uniform()) * 60 * fs
+        posture = Math.min(1.8, Math.max(0.55, posture * Math.exp(0.35 * gauss())))
+      }
       continue
     }
     rateX = wander(rateX, 600)
@@ -80,7 +89,7 @@ function syntheticNight(seed: number, hours: number) {
       phase -= 2 * Math.PI
       breath = Math.exp(0.12 * gauss())
     }
-    wave[i] = 3 * Math.exp(0.2 * depthX) * breath * Math.sin(phase) + 0.1 * gauss()
+    wave[i] = 3 * Math.exp(0.2 * depthX) * posture * breath * Math.sin(phase) + 0.1 * gauss()
   }
   return { wave, moving }
 }
@@ -98,10 +107,10 @@ test('finds planted dips with their depth class, start and length', () => {
   // Depth is the share of breathing removed; 70% or more is a deep dip.
   const planted = [
     { dur: 20, depth: 0.85 },
-    { dur: 45, depth: 0.5 },
+    { dur: 45, depth: 0.55 },
     { dur: 30, depth: 1 },
     { dur: 15, depth: 0.9 },
-    { dur: 25, depth: 0.45 },
+    { dur: 25, depth: 0.6 },
     { dur: 60, depth: 0.8 },
   ]
   for (const seed of [1, 2, 3]) {

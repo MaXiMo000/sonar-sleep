@@ -82,8 +82,9 @@ export function fft(re: Float64Array, im: Float64Array): void {
  * Turns one received frame (aligned to the transmit period) into a complex
  * range profile. Mixing with exp(+j·phase) puts every echo delay at a
  * positive beat frequency, so bins 0..k-1 cover the whole period of delay
- * (circularly, since the chirp repeats) and the aliased sum term lands in
- * the negative bins we ignore.
+ * (circularly, since the chirp repeats). An arrival just before the cut has a
+ * negative delay and lands in the top bins (n-1, n-2…); the aliased sum term
+ * lands lower in the negative half, clear of both.
  */
 class RangeProfiler {
   readonly band: Band
@@ -109,6 +110,7 @@ class RangeProfiler {
     this.im = new Float64Array(n)
   }
 
+  /** The full spectrum, valid until the next call. */
   process(frame: Float32Array): { re: Float64Array; im: Float64Array } {
     const { re, im, refRe, refIm } = this
     for (let i = 0; i < re.length; i++) {
@@ -116,7 +118,7 @@ class RangeProfiler {
       im[i] = frame[i] * refIm[i]
     }
     fft(re, im)
-    return { re: re.slice(0, this.k), im: im.slice(0, this.k) }
+    return { re, im }
   }
 }
 
@@ -268,10 +270,12 @@ export class Tracker {
   private frame: Float32Array
   private glitches = -1 // the first lock-on is not a glitch
   private afterGlitch = false
-  // averaging of fast-time frames
+  // averaging of fast-time frames: accN frames elapsed, accValid of them usable
   private accRe: Float64Array
   private accIm: Float64Array
   private accN = 0
+  private accValid = 0
+  private held = false
   private echo = 0
   private noise = 0
   // per-offset history ring (offsets × w samples)
@@ -286,6 +290,7 @@ export class Tracker {
   // movement detection
   private mHist: Float64Array
   private mMedian = 0
+  private spike = false
   private movingUntil = -1
   // tracked offset state
   private sel = -1
@@ -293,6 +298,7 @@ export class Tracker {
   private lastAngle = 0
   private cum = 0
   private raw: Float64Array
+  private rawN = 0
   private mmHist: Float64Array
   private rate: number | null = null
   private quality = 0
@@ -355,47 +361,60 @@ export class Tracker {
   /** One frame: move the next cut to follow the direct path, then average the echoes behind it. */
   private processFrame(frame: Float32Array): Sample | null {
     const { re, im } = this.profiler.process(frame)
-    const k = this.k
-    const mag = new Float64Array(k)
-    let d = 0
-    for (let b = 0; b < k; b++) {
-      mag[b] = Math.hypot(re[b], im[b])
-      if (mag[b] > mag[d]) d = b
+    const k = this.k, n = this.band.n
+    // Magnitude at a signed bin: negative bins hold arrivals from just before the cut.
+    const amp = (b: number) => Math.hypot(re[(b + n) % n], im[(b + n) % n])
+    // The direct path is the strongest arrival within half a period of where it belongs. Searching
+    // both sides finds it after audio is lost (it then arrives early), so the cut steps back
+    // instead of locking onto an echo and skipping a period.
+    let d = 0, c = -1
+    for (let b = DIRECT_BIN - (k >> 1); b < DIRECT_BIN + (k >> 1); b++) {
+      const v = amp(b)
+      if (v > c) { c = v; d = b }
     }
-    const l = mag[(d - 1 + k) % k], c = mag[d], r = mag[(d + 1) % k]
+    const l = amp(d - 1), r = amp(d + 1)
     const den = l - 2 * c + r
-    let at = d + (den < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (l - r)) / den)) : 0)
-    if (at > k / 2 + DIRECT_BIN) at -= k // a direct path just before the cut shows up at the top
+    const at = d + (den < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (l - r)) / den)) : 0)
     // How many samples the direct path sits from where it should; under ¾ of a sample is left alone.
     const err = (at - DIRECT_BIN) * this.samplesPerBin
     const step = Math.abs(err) >= 0.75 ? Math.round(err) : 0
     this.cut += this.band.n + step
     if (Math.abs(step) > 3) {
-      // The audio jumped (or this is the first lock-on): this frame straddles it, so drop it.
+      // The audio jumped (or this is the first lock-on). Frames since the last sample may
+      // already hold the jump, so drop them, but keep counting: slow time follows the speaker.
       this.glitches++
       this.afterGlitch = true
-      this.accRe.fill(0); this.accIm.fill(0); this.accN = 0
-      return null
+      this.accRe.fill(0); this.accIm.fill(0); this.accValid = 0
+    } else {
+      // Echoes relative to the direct path's phase.
+      const ur = re[d] / (c || 1), ui = im[d] / (c || 1)
+      for (let off = 0; off <= this.maxOff; off++) {
+        const b = DIRECT_BIN + off
+        this.accRe[off] += re[b] * ur + im[b] * ui
+        this.accIm[off] += im[b] * ur - re[b] * ui
+      }
+      this.accValid++
+      this.echo += 0.01 * (c - this.echo)
+      const sorted = Array.from({ length: k }, (_, b) => Math.hypot(re[b], im[b])).sort((a, b) => a - b)
+      this.noise += 0.01 * (sorted[k >> 1] - this.noise)
     }
-    // Echoes relative to the direct path's phase.
-    const ur = re[d] / (c || 1), ui = im[d] / (c || 1)
-    for (let off = 0; off <= this.maxOff; off++) {
-      const b = DIRECT_BIN + off
-      this.accRe[off] += re[b] * ur + im[b] * ui
-      this.accIm[off] += im[b] * ur - re[b] * ui
-    }
-    this.echo += 0.01 * (c - this.echo)
-    const sorted = Array.from(mag).sort((a, b) => a - b)
-    this.noise += 0.01 * (sorted[k >> 1] - this.noise)
     if (++this.accN < this.decim) return null
+    this.accN = 0
+    if (!this.accValid) {
+      // A glitch emptied this window: repeat the last sample once to keep slow time even.
+      // Anything longer (e.g. a silent microphone) produces nothing, which the session notices.
+      if (this.held || this.n === 0) return null
+      this.held = true
+      this.accRe.set(this.prevRe); this.accIm.set(this.prevIm); this.accValid = 1
+    } else this.held = false
     return this.slowSample()
   }
 
   /** Turns the averaged frames into one slow-time sample. */
   private slowSample(): Sample {
-    const zr = this.accRe.map((v) => v / this.decim)
-    const zi = this.accIm.map((v) => v / this.decim)
-    this.accRe.fill(0); this.accIm.fill(0); this.accN = 0
+    const zr = this.accRe.map((v) => v / this.accValid)
+    const zi = this.accIm.map((v) => v / this.accValid)
+    this.accRe.fill(0); this.accIm.fill(0); this.accValid = 0
     const fs = this.fs
     const i = this.n++
 
@@ -424,10 +443,14 @@ export class Tracker {
       const h = Array.from(this.mHist.subarray(0, Math.min(i + 1, this.mHist.length))).sort((a, b) => a - b)
       this.mMedian = h[h.length >> 1]
     }
-    if (i > fs * 5 && m > 40 * this.mMedian && this.mMedian > 0) {
+    // A spike counts once the next sample also changes clearly. A lone spike is an audio glitch:
+    // a block lost late in a frame can slip past detection, and the sample after it reads as still.
+    const typical = i > fs * 5 && this.mMedian > 0 ? this.mMedian : Infinity
+    if (this.spike && m > 10 * typical) {
       this.movingUntil = i + Math.round(fs * 3)
       this.center = null // the scene changed; refit
     }
+    this.spike = m > 40 * typical
     const moving = i <= this.movingUntil
 
     if (this.filled >= fs * 10 && (i % Math.round(fs * 3) === 0 || this.sel < 0)) this.select()
@@ -442,11 +465,12 @@ export class Tracker {
       this.cum += da
       const rawMm = (this.cum * this.lambdaMm) / (4 * Math.PI)
       this.raw[i % this.raw.length] = rawMm
-      const cnt = Math.min(i + 1, this.raw.length)
+      // Centred on the samples since tracking (re)started, so values from before a gap don't offset it.
+      const cnt = Math.min(++this.rawN, this.raw.length)
       let mean = 0
-      for (let j = 0; j < cnt; j++) mean += this.raw[j]
+      for (let j = 0; j < cnt; j++) mean += this.raw[(i - j) % this.raw.length]
       mm = rawMm - mean / cnt
-    }
+    } else this.rawN = 0
     this.mmHist[i % this.w] = mm ?? 0
 
     if (i % Math.round(fs) === 0) {
