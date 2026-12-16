@@ -21,13 +21,15 @@ export type SimOptions = {
   /** Every this many seconds the mic loses one 128-sample block (an Android-style glitch). */
   dropEveryS?: number
   f0?: number
+  /** From this second the speaker is silent (volume down) and the microphone hears only noise. */
+  quietFrom?: number
 }
 
 const SR = 48000
 const CHEST_GAIN = 0.01
 const ARM_GAIN = 0.05
 
-export function simulate(seconds: number, { bpm = 15, depthMm = 4, snrDb = 16, still, shift, latency: latencySamples = 3721, driftPpm = 0, dropEveryS = 0, f0 }: SimOptions = {}) {
+export function simulate(seconds: number, { bpm = 15, depthMm = 4, snrDb = 16, still, shift, latency: latencySamples = 3721, driftPpm = 0, dropEveryS = 0, f0, quietFrom = Infinity }: SimOptions = {}) {
   const band = makeBand(SR, 1024, f0)
   // The transmitted chirp at any time: one period tabulated at 128× the sample
   // rate and interpolated (error under 1e-4 of full scale, far below the noise).
@@ -61,7 +63,7 @@ export function simulate(seconds: number, { bpm = 15, depthMm = 4, snrDb = 16, s
     for (let i = 0; i < band.n; i++) {
       const t = (f * band.n + i) / SR
       const latency = latencyAt(t)
-      frame[i] =
+      frame[i] = t >= quietFrom ? noise() :
         0.5 * tx(t - latency - 0.05 / SPEED_OF_SOUND) +
         0.05 * tx(t - latency - (2 * 2.1) / SPEED_OF_SOUND) +
         CHEST_GAIN * tx(t - latency - (2 * chest(t)) / SPEED_OF_SOUND) +

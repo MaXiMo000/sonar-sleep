@@ -415,10 +415,14 @@ export class Tracker {
     }
     if (++this.accN < this.decim) return null
     this.accN = 0
-    if (!this.accValid) {
-      // A glitch emptied this window: repeat the last sample once to keep slow time even.
-      // Anything longer (e.g. a silent microphone) produces nothing, which the session notices.
-      if (this.held || this.n === 0) return null
+    // A sample needs most of its frames. Noise alone (the chirp no longer reaching the mic) lets
+    // an odd frame through by chance; it must produce nothing, which the session's watchdog notices.
+    if (2 * this.accValid <= this.decim) {
+      // A glitch late in this window: repeat the last sample once to keep slow time even.
+      if (this.held || this.n === 0) {
+        this.accRe.fill(0); this.accIm.fill(0); this.accValid = 0
+        return null
+      }
       this.held = true
       this.accRe.set(this.prevRe); this.accIm.set(this.prevIm); this.accValid = 1
     } else this.held = false

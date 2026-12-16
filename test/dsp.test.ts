@@ -75,6 +75,14 @@ test('keeps tracking through dropped audio blocks', () => {
   assert.ok(share > 0.9, `tracked ${share.toFixed(2)}`)
 })
 
+// The session's watchdog relies on samples stopping when the chirp no longer gets through.
+test('noise alone produces no samples once the speaker goes quiet', () => {
+  const { samples } = simulate(600, { quietFrom: 60 })
+  const after = samples.filter((s) => s.t > 61)
+  assert.ok(samples.some((s) => s.t > 50 && s.mm !== null), 'tracked before going quiet')
+  assert.equal(after.length, 0, `${after.length} samples from noise`)
+})
+
 test('keeps tracking under speaker/mic clock drift', () => {
   const share = trackedShare(simulate(120, { driftPpm: 10 }).samples, 40)
   assert.ok(share > 0.9, `tracked ${share.toFixed(2)}`)
