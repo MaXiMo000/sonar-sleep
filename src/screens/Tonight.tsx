@@ -28,7 +28,7 @@ export function Tonight() {
   const settings = settingsStore.use()
   const [nights, setNights] = useState<LocalNight[]>([])
   const { user } = account.use()
-  const { status, error } = session.use()
+  const { status, error, health } = session.use()
   const version = nightsChanged.use()
   const charging = useCharging()
   useEffect(() => void allNights().then((n) => setNights(n.filter((x) => !x.partial))), [version])
@@ -52,7 +52,7 @@ export function Tonight() {
           <span className="ring r2" />
           <span className="ring r3" />
           <span className="sonar-core">
-            <strong>{status === 'starting' ? 'Starting…' : status === 'running' ? 'Listening' : 'Begin night'}</strong>
+            <strong>{status === 'starting' ? 'Starting…' : status !== 'running' ? 'Begin night' : health === 'stopped' ? 'Stopped' : 'Listening'}</strong>
             <small id="hero-sub">{settings.alarm ? `Wake ${settings.wake}` : 'No alarm'}</small>
           </span>
         </button>

@@ -426,6 +426,10 @@ h2 {
   padding: 6px 0 8px;
 }
 
+.tab-live.stopped {
+  color: var(--warn);
+}
+
 /* ---------- tonight ---------- */
 
 .tonight .display {

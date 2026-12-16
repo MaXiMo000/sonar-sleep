@@ -26,7 +26,7 @@ const TABS = [
 
 export function App() {
   const hash = useHash()
-  const { status } = session.use()
+  const { status, health } = session.use()
   const [, route, arg] = hash.split('/')
   const immersive = route === 'night'
   useEffect(() => {
@@ -49,7 +49,11 @@ export function App() {
       {screen}
       {!immersive && route !== 'live' && (
         <nav className="tabs" aria-label="Main">
-          {status === 'running' && <a className="tab-live" href="#/night">● Listening, tap to return</a>}
+          {status === 'running' && (
+            <a className={`tab-live ${health === 'stopped' ? 'stopped' : ''}`} href="#/night">
+              {health === 'stopped' ? '● Sonar stopped, tap to restart' : '● Listening, tap to return'}
+            </a>
+          )}
           {TABS.map((t) => (
             <a key={t.href} href={t.href} aria-current={hash.startsWith(t.href) || (t.href === '#/settings' && (route === 'account' || route === 'privacy')) ? 'page' : undefined}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d={t.icon} /></svg>
