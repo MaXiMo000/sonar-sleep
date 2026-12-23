@@ -15,7 +15,26 @@
     <title>Sonar Sleep</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Painted before the app's JavaScript arrives; the app replaces it with the same first screen, live. -->
+      <main class="screen tonight">
+        <section class="intro">
+          <header class="intro-head">
+            <p class="eyebrow">Sonar Sleep</p>
+            <h1 class="display">Your phone can follow your breathing from a metre away.</h1>
+          </header>
+          <div class="card intro-demo intro-shell" aria-hidden="true">
+            <span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
+          </div>
+          <div class="intro-body">
+            <p class="lede">
+              Its speaker plays chirps above human hearing and its microphone listens to the echoes. As your chest rises and falls by a few
+              millimetres, the echoes shift. No wearable, no camera, and the audio never leaves the phone.
+            </p>
+          </div>
+        </section>
+      </main>
+    </div>
     <noscript>Sonar Sleep needs JavaScript to run the sonar.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>

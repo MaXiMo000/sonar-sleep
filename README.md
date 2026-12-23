@@ -167,6 +167,38 @@ The repo includes a [Render Blueprint](https://render.com/docs/infrastructure-as
 
 To run it elsewhere, change `region` in `render.yaml` (`oregon`, `ohio`, `virginia` or `frankfurt`) before the first deploy. Render can't move an existing service, and a blueprint sync that changes its region fails: to move one, delete it, then create a new one from the blueprint.
 
+**A demo that never sleeps: static hosting.** In demo mode the server only serves files, but on the Free plan the first visit after 15 idle minutes waits about 15 s while it wakes. The app also runs as plain static files: with no `/api` it simply has no accounts. A static site has no server to wake and costs nothing. Nights are stored per web address, so keep the same address: delete the web service first, then create a static site with the same name from a blueprint like this one.
+
+```yaml
+services:
+  - type: web
+    runtime: static
+    name: sonar-sleep
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+      - path: /*
+        name: Permissions-Policy
+        value: "microphone=(self), camera=(), geolocation=(), payment=(), usb=()"
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache
+```
+
+Returning visitors don't wait either way: the app's offline cache opens the page after 2 s if the server hasn't answered.
+
 **Full deployment, with accounts, sync and reminders:**
 
 1. In the service's settings, switch to a paid instance (Starter is the smallest; it doesn't sleep) and add a 1 GB disk mounted at `/data`. See [Render pricing](https://render.com/pricing).

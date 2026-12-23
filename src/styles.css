@@ -474,6 +474,21 @@ h2 {
   color: var(--accent);
 }
 
+/* The static first paint: sonar rings where the live demonstration will appear. */
+.intro-shell {
+  position: relative;
+  height: 481px; /* the live card's height on a phone, so nothing jumps when it replaces this */
+  overflow: hidden;
+}
+
+.intro-shell .ring {
+  inset: auto;
+  left: calc(50% - 40px);
+  bottom: 24px;
+  width: 80px;
+  height: 80px;
+}
+
 .intro-demo .scope {
   height: 170px;
 }
