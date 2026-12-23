@@ -12,7 +12,10 @@ export function Intro() {
   return (
     <section className="intro" aria-labelledby="intro-title">
       <header className="intro-head">
-        <p className="eyebrow">Sonar Sleep</p>
+        <p className="eyebrow brand">
+          <img src="/favicon.svg" alt="" width="22" height="22" />
+          Sonar Sleep
+        </p>
         <h1 id="intro-title" className="display">Your phone can follow your breathing from a metre away.</h1>
       </header>
       <div className="intro-body">

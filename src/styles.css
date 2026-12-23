@@ -445,6 +445,18 @@ h2 {
   gap: 8px;
 }
 
+.intro .display {
+  text-wrap: balance;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--text);
+}
+
 .intro-body {
   grid-area: body;
   display: grid;
@@ -948,6 +960,9 @@ h2 {
   font-size: 11px;
   color: var(--faint);
   line-height: 1;
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: var(--surface); /* readable where the rate line runs under it */
 }
 
 .tl-hour {
@@ -1065,13 +1080,24 @@ h2 {
 
 /* ---------- history ---------- */
 
+/* The dashed top edge is the busiest night; its value sits just above it. */
 .trend {
   position: relative;
   height: 140px;
+  margin-top: 10px;
   display: flex;
   align-items: flex-end;
   gap: 6px;
   padding: 0 0 20px;
+  border-top: 1px dashed var(--line-2);
+}
+
+.trend-max {
+  position: absolute;
+  top: -18px;
+  right: 0;
+  font-size: 11px;
+  color: var(--faint);
 }
 
 .bar {
@@ -1436,7 +1462,7 @@ button.link {
   }
 
   .intro .display {
-    font-size: clamp(40px, 4.4vw, 58px);
+    font-size: clamp(40px, 3.8vw, 52px);
   }
 
   .intro-body {

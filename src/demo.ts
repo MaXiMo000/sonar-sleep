@@ -10,8 +10,8 @@ export const demo = createStore<Sample | null>(null)
 /** Metres per range bin of the simulated sonar. */
 export const DEMO_MPB = metersPerBin(bedroomBand())
 
-/** Seconds of audio run ahead at the start: the tracker finds the chest after ~10 s and the rate after ~15 s. */
-const HEAD_START_S = 24
+/** Seconds of audio run ahead at the start: the chest is found after ~10 s, the rate after ~15 s, and 40 s fills the 30 s trace. */
+export const HEAD_START_S = 40
 
 /** Starts the demonstration and returns a stop function. */
 export function startDemo(): () => void {

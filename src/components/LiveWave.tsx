@@ -22,7 +22,7 @@ export function LiveWave({ source = live }: { source?: Store<Sample | null> }) {
   const ref = useCanvas((ctx, w, h) => {
     const pts = buf.current
     const mid = h / 2
-    const { line, accent, faint } = theme()
+    const { line, accent, faint, surface } = theme()
     ctx.strokeStyle = line
     ctx.lineWidth = 1
     ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(w, mid); ctx.stroke()
@@ -46,10 +46,16 @@ export function LiveWave({ source = live }: { source?: Store<Sample | null> }) {
     }
     ctx.stroke()
     ctx.shadowBlur = 0
-    ctx.fillStyle = faint
     ctx.font = '11px Inter Variable, system-ui'
-    ctx.fillText(`±${peak.toFixed(1)} mm`, 6, 14)
-    ctx.fillText(`${SECONDS} s`, w - 30, h - 6)
+    // Labels on a backing, so a trace running under them stays readable.
+    const label = (text: string, x: number, y: number) => {
+      ctx.fillStyle = surface
+      ctx.fillRect(x - 3, y - 11, ctx.measureText(text).width + 6, 15)
+      ctx.fillStyle = faint
+      ctx.fillText(text, x, y)
+    }
+    label(`±${peak.toFixed(1)} mm`, 6, 14)
+    label(`${SECONDS} s`, w - 30, h - 6)
   }, [], true)
   return <canvas ref={ref} className="livewave" role="img" aria-label="Live breathing waveform" />
 }

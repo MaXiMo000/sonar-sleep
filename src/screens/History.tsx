@@ -9,9 +9,11 @@ import { insights } from '../lib/insights.ts'
 
 function Trend({ nights }: { nights: LocalNight[] }) {
   const recent = nights.slice(0, 14).reverse()
-  const max = Math.max(10, ...recent.map((n) => n.summary.eventsPerHour ?? 0))
+  // Scaled to the busiest night (at least 1 per hour), and the top says what that is.
+  const max = Math.max(1, ...recent.map((n) => n.summary.eventsPerHour ?? 0))
   return (
-    <div className="trend" role="img" aria-label="Breathing dips per hour over recent nights">
+    <div className="trend" role="img" aria-label={`Breathing dips per hour over the last ${recent.length} nights, up to ${max} per hour`}>
+      <span className="trend-max">{max}/h</span>
       {recent.map((n) => {
         const v = n.summary.eventsPerHour
         return (
