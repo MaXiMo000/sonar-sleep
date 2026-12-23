@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { deviceFacts } from '../lib/deviceCheck.ts'
 import { downloadJson } from '../lib/download.ts'
+import { settings } from '../lib/settings.ts'
 import { live, session, sonarLevels } from '../session.ts'
 import type { Sample } from '../sonar/dsp.ts'
 
@@ -7,15 +9,19 @@ const KEEP_S = 60
 const db = (v: number) => (v > 0 ? Math.round(20 * Math.log10(v)) : -Infinity)
 
 type Row = Pick<Sample, 't' | 'mm' | 'rate' | 'quality' | 'echo' | 'noise' | 'glitches' | 'moving' | 'tracked' | 'distance'>
+/** Once a second: loudness per kHz and motion per range bin, to see what the sonar saw. */
+type Snapshot = { t: number; levels: { hz: number; db: number }[]; motion: number[] }
 
 /**
  * What the sonar hears on this phone: echo and background levels, audio
  * glitches, the mic processing the browser applied, and loudness across the
- * band. "Save report" writes the last minute of numbers (no audio) to a file.
+ * band. "Save report" writes the last minute of numbers (no audio) to a file,
+ * with the device check, settings and sonar state: what a phone test needs.
  */
 export function SignalDetails() {
   const { sonar } = session.use()
   const rows = useRef<Row[]>([])
+  const snaps = useRef<Snapshot[]>([])
   const [, tick] = useState(0)
   useEffect(() => {
     const off = live.subscribe(() => {
@@ -25,7 +31,11 @@ export function SignalDetails() {
       rows.current.push({ t, mm, rate, quality, echo, noise, glitches, moving, tracked, distance })
       while (rows.current.length && rows.current[0].t < t - KEEP_S) rows.current.shift()
     })
-    const timer = setInterval(() => tick((v) => v + 1), 1000)
+    const timer = setInterval(() => {
+      const s = live.get()
+      if (s) snaps.current = [...snaps.current.slice(1 - KEEP_S), { t: s.t, levels: sonarLevels(), motion: Array.from(s.profile, (v) => Math.round(v * 100) / 100) }]
+      tick((v) => v + 1)
+    }, 1000)
     return () => {
       off()
       clearInterval(timer)
@@ -42,15 +52,20 @@ export function SignalDetails() {
       .map((k) => ({ echoCancellation: 'Echo cancelling', noiseSuppression: 'Noise suppression', autoGainControl: 'Auto gain' })[k])
     : []
   const top = Math.max(-90, ...levels.map((l) => l.db))
-  const save = () =>
+  const save = async () => {
+    const { health, screenOn } = session.get()
+    const { gain, band } = settings.get()
     downloadJson(`sonar-diagnostic-${new Date().toISOString().slice(0, 19).replace(/:/g, '')}.json`, {
       app: 'sonar-sleep',
       when: new Date().toISOString(),
       device: navigator.userAgent,
-      sonar,
-      levels,
+      check: await deviceFacts(),
+      settings: { gain, band },
+      sonar: { ...sonar, health, screenOn },
       samples: rows.current,
+      snapshots: snaps.current,
     })
+  }
 
   return (
     <details className="card details">
@@ -88,7 +103,7 @@ export function SignalDetails() {
           <p className="muted">Loudness the mic receives per kHz. Highlighted bars are the sonar band; if they are much lower than their neighbours, try the other band.</p>
             </>
           )}
-          <button className="btn ghost wide" onClick={save}>Save diagnostic report</button>
+          <button className="btn ghost wide" onClick={() => void save()}>Save diagnostic report</button>
         </>
       )}
     </details>

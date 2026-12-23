@@ -71,6 +71,7 @@ scripts/
   icons.ts        app icons
 docs/
   validation.md   protocol for checking the app against a reference
+  phone-test.md   five-minute test on a real phone
 test/             simulated bedroom and nights, API security, Google sign-in, sync, watchdog,
                   breathing, insight and agreement-script tests
 ```
@@ -253,7 +254,7 @@ Also tested: a 25 s stop in breathing reads as one deep dip, distance and millim
 
 The night analysis runs on synthetic 8-hour nights: breathing that wanders in rate and depth, varies breath to breath, sensor noise, and a movement every 25–55 minutes into a position where the sonar sees 0.55–1.8 times as much breathing. Calm nights report no dips. Planted dips of 15–60 s removing 55–100% of the breathing are all found, in the right depth class, within 3 s of their start and 6 s of their length. Dips longer than about a minute read shorter, because the 2-minute baseline starts to include them.
 
-All of this is simulated. It shows the signal processing does what it should, not how accurate the app is on real people. [docs/validation.md](docs/validation.md) is a five-night protocol against a chest belt or counted video, and `scripts/bland-altman.ts` analyses it.
+All of this is simulated. It shows the signal processing does what it should, not how accurate the app is on real people, and the app has not yet run on a real phone. [docs/phone-test.md](docs/phone-test.md) is a five-minute check on your own phone; the diagnostic report it saves holds what's needed to tune the sonar. [docs/validation.md](docs/validation.md) is a five-night protocol against a chest belt or counted video, and `scripts/bland-altman.ts` analyses it.
 
 ## License
 
