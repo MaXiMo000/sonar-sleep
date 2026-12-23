@@ -1,12 +1,14 @@
+import type { Store } from '../lib/store.ts'
 import { live } from '../session.ts'
+import type { Sample } from '../sonar/dsp.ts'
 import { theme, useCanvas } from './canvas.ts'
 
 const RANGE_M = 1.6
 
 /** Sonar fan: the phone at the bottom, motion echoes as glowing arcs, the tracked chest as a blip. */
-export function Scope({ metersPerBin }: { metersPerBin: number }) {
+export function Scope({ metersPerBin, source = live }: { metersPerBin: number; source?: Store<Sample | null> }) {
   const ref = useCanvas((ctx, w, h) => {
-    const s = live.get()
+    const s = source.get()
     const { accent, line, faint: muted, text } = theme()
     const cx = w / 2, cy = h - 12, R = Math.min(h - 28, w / 2 - 8)
     const a0 = Math.PI * 1.15, a1 = Math.PI * 1.85

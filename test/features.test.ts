@@ -42,3 +42,12 @@ test('streak counts consecutive nights and survives the daytime', () => {
   assert.equal(r.thisWeek.nights, 4)
   assert.equal(insights(nights, new Date(2026, 10, 29, 12).getTime()).streak, 0) // a missed night breaks it
 })
+
+test('the first paint in index.html says the same as the first screen it stands in for', async () => {
+  const { readFileSync } = await import('node:fs')
+  const words = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+  const html = words(readFileSync('index.html', 'utf8'))
+  const intro = words(readFileSync('src/components/Intro.tsx', 'utf8'))
+  for (const line of ['Your phone can follow your breathing from a metre away.', 'Its speaker plays chirps above human hearing and its microphone listens to the echoes. As your chest rises and falls by a few millimetres, the echoes shift. No wearable, no camera, and the audio never leaves the phone.'])
+    assert.ok(html.includes(line) && intro.includes(line), line)
+})

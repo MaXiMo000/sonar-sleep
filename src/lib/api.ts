@@ -46,8 +46,10 @@ export async function refreshAccount() {
     const me = await call<{ user: Profile | null; pushKey: string | null; googleSignIn: boolean; accounts: boolean }>('GET', '/api/me')
     account.set({ ...me, loaded: true, online: true })
     if (me.user) void sync().catch(() => {})
-  } catch {
-    account.set((a) => ({ ...a, loaded: true, online: false }))
+  } catch (e) {
+    // No API at all (the app served as static files) means no accounts, not offline.
+    if (e instanceof ApiError && e.status === 404) account.set((a) => ({ ...a, accounts: false, loaded: true, online: true }))
+    else account.set((a) => ({ ...a, loaded: true, online: false }))
   }
 }
 

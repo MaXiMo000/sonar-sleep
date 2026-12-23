@@ -2,14 +2,18 @@ import { useEffect, useMemo, useState } from 'react'
 import { Header, Stat } from '../components/ui.tsx'
 import { nightsChanged } from '../lib/api.ts'
 import { allNights, type LocalNight } from '../lib/db.ts'
+import { samples, showSamples } from '../lib/samples.ts'
+import { SampleBanner } from '../components/SampleBanner.tsx'
 import { fmtDay, fmtDur } from '../lib/format.ts'
 import { insights } from '../lib/insights.ts'
 
 function Trend({ nights }: { nights: LocalNight[] }) {
   const recent = nights.slice(0, 14).reverse()
-  const max = Math.max(10, ...recent.map((n) => n.summary.eventsPerHour ?? 0))
+  // Scaled to the busiest night (at least 1 per hour), and the top says what that is.
+  const max = Math.max(1, ...recent.map((n) => n.summary.eventsPerHour ?? 0))
   return (
-    <div className="trend" role="img" aria-label="Breathing dips per hour over recent nights">
+    <div className="trend" role="img" aria-label={`Breathing dips per hour over the last ${recent.length} nights, up to ${max} per hour`}>
+      <span className="trend-max">{max}/h</span>
       {recent.map((n) => {
         const v = n.summary.eventsPerHour
         return (
@@ -48,17 +52,34 @@ function Insights({ nights }: { nights: LocalNight[] }) {
 }
 
 export function History() {
-  const [nights, setNights] = useState<LocalNight[] | null>(null)
+  const [mine, setMine] = useState<LocalNight[] | null>(null)
+  const sampleList = samples.use()
+  const [pick, setPick] = useState<'mine' | 'samples'>('mine')
   const version = nightsChanged.use()
-  useEffect(() => void allNights().then((n) => setNights(n.filter((x) => !x.partial))), [version])
+  useEffect(() => void allNights().then((n) => setMine(n.filter((x) => !x.partial))), [version])
+  // Sample nights are shown instead of yours, never mixed in: a switch when you have both.
+  const both = !!mine?.length && sampleList !== null
+  const viewingSamples = sampleList !== null && (pick === 'samples' || mine?.length === 0)
+  const nights = viewingSamples ? sampleList : mine
   return (
-    <main className="screen">
+    <main className="screen wide history">
       <Header title="History" />
-      {nights?.length === 0 && (
+      {both && (
+        <div className="segmented" role="tablist" aria-label="Which nights">
+          <button role="tab" aria-selected={!viewingSamples} onClick={() => setPick('mine')}>Your nights</button>
+          <button role="tab" aria-selected={viewingSamples} onClick={() => setPick('samples')}>Sample nights</button>
+        </div>
+      )}
+      {viewingSamples && <SampleBanner />}
+      {viewingSamples && !nights?.length && <p className="muted" role="status">Making sample nights…</p>}
+      {!viewingSamples && nights?.length === 0 && (
         <div className="empty">
           <p className="display">No nights yet.</p>
-          <p className="muted">Start your first night from the Tonight tab. Your reports appear here every morning.</p>
-          <a className="btn primary" href="#/tonight">Go to Tonight</a>
+          <p className="muted">Start your first night from the Tonight tab, or look around three weeks of sample nights first.</p>
+          <div className="actions">
+            <button className="btn primary" onClick={showSamples}>See sample nights</button>
+            <a className="btn" href="#/tonight">Go to Tonight</a>
+          </div>
         </div>
       )}
       {!!nights?.length && (

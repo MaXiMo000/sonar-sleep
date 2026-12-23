@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { bandLevels, fft } from '../src/sonar/dsp.ts'
 import { analyze, decodeWave, encodeWave, WAVE_FS, withSummary } from '../src/sonar/night.ts'
+import { HEAD_START_S } from '../src/demo.ts'
 import { simulate, trackedShare } from './sim.ts'
 
 test('fft matches a direct DFT', () => {
@@ -66,6 +67,14 @@ test('tracks breathing rate, distance and a 25 s stop', () => {
   const recovered = withSummary(rec.toNight('x', 0, false)).summary
   assert.deepEqual(recovered.events, s.events)
   assert.equal(recovered.rate?.avg, s.rate?.avg)
+})
+
+// The first screen runs the simulated bedroom ahead (src/demo.ts) so it opens locked on.
+test('the first screen’s head start shows a distance, a breathing rate and a full 30 s trace', () => {
+  const { samples } = simulate(HEAD_START_S)
+  const last = samples.at(-1)!
+  assert.ok(last.distance !== null && last.rate !== null && Math.abs(last.rate - 15) < 1, JSON.stringify({ ...last, profile: undefined }))
+  assert.ok(samples.filter((s) => s.t > last.t - 30).every((s) => s.mm !== null), 'trace has gaps')
 })
 
 // Phones drop audio blocks and run speaker and mic on slightly different clocks.

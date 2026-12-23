@@ -4,10 +4,19 @@ Turn a phone into a contact-free breathing monitor. Sonar Sleep plays inaudible 
 
 No wearable, no camera, no app store. It's an installable web app.
 
+**Try it:** [sonar-sleep.onrender.com](https://sonar-sleep.onrender.com). The first screen shows the app's own tracker following a simulated sleeper, before anything asks for a microphone, and one tap opens [a sample night](https://sonar-sleep.onrender.com/#/report/sample-1) with three weeks of history.
+
+| First screen (phone) | Sample report (desktop) |
+| --- | --- |
+| <img src="docs/screenshots/first-screen.jpg" alt="The first screen: the headline, a sonar view locked onto a simulated chest 0.77 m away, its breathing trace and 15 breaths per minute" width="260"> | <img src="docs/screenshots/report.jpg" alt="A sample night's report on desktop: dips per hour, breathing stats, the rate through the night and the dips" width="540"> |
+
 > **Not a medical device.** Sonar Sleep is a general-wellness and research project. It measures chest movement, not airflow, and it does not detect, diagnose, screen for or rule out any condition, including sleep apnea. Its measures have not been clinically validated. Talk to a doctor about any health concern.
 
 ## Features
 
+- **See it before you try it:** the first screen runs the app's tracker on a simulated bedroom, in the same sonar view and millimetre trace the live screen uses, labelled as a simulation.
+- **Sample nights:** one tap makes a full sample report and three weeks of history. They are made up, marked on every view, kept apart from real nights (never stored or synced) and removed in one tap; a link to a sample night works on its own.
+- **Device check:** before asking for the microphone, the app checks whether this device can run the sonar (secure page, microphone, audio rate, screen lock, phone or computer) and says what to change.
 - **Ultrasonic FMCW sonar in the browser:** an AudioWorklet chirp generator, dechirp + FFT range profiles, automatic chest-bin selection, and phase tracking with circle-fit centring.
 - **Live calibration:** a sonar scope showing where movement is, a live breathing waveform in millimetres, distance, rate and signal quality.
 - **Night mode:** a near-black screen with a dim clock and an orb that breathes with you, a wake lock, hold-to-end, and a gentle wake alarm. A watchdog restarts the sonar if the phone stops it (suspended audio, a call taking the microphone) and shows "Sonar stopped", with a notification, when it can't. Night mode also warns when the browser won't keep the screen on.
@@ -18,7 +27,7 @@ No wearable, no camera, no app store. It's an installable web app.
 - **Local-first:** nights are stored in IndexedDB and checkpointed every minute, and a night cut short by a crash is recovered.
 - **Optional account:** sign in with Google or a passkey (no passwords) to sync nights across devices. Accounts can hold several passkeys. Sync deletes a night only when it was deleted on purpose: deletions travel as tombstones, a night the server is missing is uploaded again, and each night stays with the account it was recorded under.
 - **Notifications:** bedtime reminders via Web Push, a "good morning" alert, and a warning if tracking is interrupted.
-- **Installable PWA:** works fully offline after the first visit, cleans up old builds automatically, has home-screen shortcuts (Tonight, Breathe, History), and supports light and dark themes.
+- **Installable PWA:** works fully offline after the first visit, opens from its cache within 2 s even while a free server wakes, cleans up old builds automatically, has home-screen shortcuts (Tonight, Breathe, History), and supports light and dark themes. On desktop the screens use the width.
 
 ## How it works
 
@@ -39,16 +48,20 @@ Tracking breathing with a phone's own speaker and microphone was shown by [Apnea
 
 ```
 src/
-  main.tsx        startup: service worker, crash recovery, account check
+  main.tsx        startup: service worker, crash recovery, account check, sample nights
   App.tsx         hash routes and the tab bar
   sonar/          signal processing, no UI (runs in the browser and in tests)
     dsp.ts        chirp, dechirp + FFT range profiles, breathing tracker
     night.ts      overnight recorder and analysis (dips, rates, depth)
+    bedroom.ts    simulated bedroom: what the microphone hears from a breathing chest
+    sampleNight.ts  synthetic nights for the tests and the sample nights
     breath.ts     guided breathing patterns and the follow score
     engine.ts     Web Audio plumbing: speaker, microphone, worklet
   session.ts      the night in progress: engine, watchdog, wake lock, checkpoints, alarm
-  lib/            app services: API and sync rules, IndexedDB, settings,
-                  notifications, wake lock, sonar watchdog, insights, share poster
+  demo.ts         the first screen's tracker running on the simulated bedroom
+  lib/            app services: API and sync rules, IndexedDB, settings, notifications,
+                  wake lock, sonar watchdog, device check, sample nights (and their
+                  worker), insights, share poster
   components/     reusable UI and canvas charts
   screens/        one file per screen (Tonight, Live, Night, Breathe, Report, History, Settings, Account, Privacy)
 public/
@@ -71,8 +84,10 @@ scripts/
   icons.ts        app icons
 docs/
   validation.md   protocol for checking the app against a reference
+  phone-test.md   five-minute test on a real phone
 test/             simulated bedroom and nights, API security, Google sign-in, sync, watchdog,
-                  breathing, insight and agreement-script tests
+                  device check, sample nights, first screen, breathing, insight and
+                  agreement-script tests
 ```
 
 Data flows one way: microphone frames → `RangeProfiler` → `Tracker` samples → `Recorder` (4 Hz trace) → `analyze` → a `Night`, stored in IndexedDB and optionally synced.
@@ -167,6 +182,38 @@ The repo includes a [Render Blueprint](https://render.com/docs/infrastructure-as
 
 To run it elsewhere, change `region` in `render.yaml` (`oregon`, `ohio`, `virginia` or `frankfurt`) before the first deploy. Render can't move an existing service, and a blueprint sync that changes its region fails: to move one, delete it, then create a new one from the blueprint.
 
+**A demo that never sleeps: static hosting.** In demo mode the server only serves files, but on the Free plan the first visit after 15 idle minutes waits about 15 s while it wakes. The app also runs as plain static files: with no `/api` it simply has no accounts. A static site has no server to wake and costs nothing. Nights are stored per web address, so keep the same address: delete the web service first, then create a static site with the same name from a blueprint like this one.
+
+```yaml
+services:
+  - type: web
+    runtime: static
+    name: sonar-sleep
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+      - path: /*
+        name: Permissions-Policy
+        value: "microphone=(self), camera=(), geolocation=(), payment=(), usb=()"
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache
+```
+
+Returning visitors don't wait either way: the app's offline cache opens the page after 2 s if the server hasn't answered.
+
 **Full deployment, with accounts, sync and reminders:**
 
 1. In the service's settings, switch to a paid instance (Starter is the smallest; it doesn't sleep) and add a 1 GB disk mounted at `/data`. See [Render pricing](https://render.com/pricing).
@@ -202,7 +249,7 @@ Put it behind an HTTPS reverse proxy (Caddy, nginx, a platform load balancer) an
 ## Tests
 
 ```bash
-npm test          # sonar simulation, night analysis, API, sync, watchdog and analysis-script tests
+npm test          # sonar simulation, night analysis, API, sync, watchdog, device check, sample nights and analysis-script tests
 npm run typecheck
 ```
 
@@ -217,11 +264,11 @@ The sonar tests run the whole pipeline on a simulated bedroom (`test/sim.ts`): t
 | Dropped audio | one 128-sample block every 0.5, 2 or 3 s |
 | Band | Silent (18–22 kHz) and Strong (16–20 kHz) |
 
-Also tested: a 25 s stop in breathing reads as one deep dip, distance and millimetre amplitude are right, a crash checkpoint recovers to the same report, a roll-over is flagged as movement (an audio glitch is not), after which tracking resumes 6 cm further away, and once the speaker goes quiet, noise alone produces no samples, so the watchdog reports the sonar stopped.
+Also tested: a 25 s stop in breathing reads as one deep dip, distance and millimetre amplitude are right, a crash checkpoint recovers to the same report, a roll-over is flagged as movement (an audio glitch is not), after which tracking resumes 6 cm further away, and once the speaker goes quiet, noise alone produces no samples, so the watchdog reports the sonar stopped. The first screen's head start is long enough to show a distance, a rate and a full 30 s trace; sample nights come out the same every time with exactly the dips planted in them; and the first paint in `index.html` says the same as the screen that replaces it.
 
 The night analysis runs on synthetic 8-hour nights: breathing that wanders in rate and depth, varies breath to breath, sensor noise, and a movement every 25–55 minutes into a position where the sonar sees 0.55–1.8 times as much breathing. Calm nights report no dips. Planted dips of 15–60 s removing 55–100% of the breathing are all found, in the right depth class, within 3 s of their start and 6 s of their length. Dips longer than about a minute read shorter, because the 2-minute baseline starts to include them.
 
-All of this is simulated. It shows the signal processing does what it should, not how accurate the app is on real people. [docs/validation.md](docs/validation.md) is a five-night protocol against a chest belt or counted video, and `scripts/bland-altman.ts` analyses it.
+All of this is simulated. It shows the signal processing does what it should, not how accurate the app is on real people, and the app has not yet run on a real phone. [docs/phone-test.md](docs/phone-test.md) is a five-minute check on your own phone; the diagnostic report it saves holds what's needed to tune the sonar. [docs/validation.md](docs/validation.md) is a five-night protocol against a chest belt or counted video, and `scripts/bland-altman.ts` analyses it.
 
 ## License
 

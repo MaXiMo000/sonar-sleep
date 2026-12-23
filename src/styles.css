@@ -432,6 +432,83 @@ h2 {
 
 /* ---------- tonight ---------- */
 
+/* Phones: headline, then the sonar at work, then the words and buttons. */
+.intro {
+  display: grid;
+  gap: 16px;
+  grid-template-areas: 'head' 'demo' 'body';
+}
+
+.intro-head {
+  grid-area: head;
+  display: grid;
+  gap: 8px;
+}
+
+.intro .display {
+  text-wrap: balance;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.intro-body {
+  grid-area: body;
+  display: grid;
+  gap: 16px;
+}
+
+.lede {
+  margin: 0;
+  color: var(--muted);
+  font-size: 16px;
+  max-width: 46ch;
+}
+
+.intro-demo {
+  grid-area: demo;
+  margin: 0;
+  gap: 12px;
+}
+
+.intro-demo figcaption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.intro-demo .chip {
+  color: var(--accent);
+}
+
+/* The static first paint: sonar rings where the live demonstration will appear. */
+.intro-shell {
+  position: relative;
+  height: 481px; /* the live card's height on a phone, so nothing jumps when it replaces this */
+  overflow: hidden;
+}
+
+.intro-shell .ring {
+  inset: auto;
+  left: calc(50% - 40px);
+  bottom: 24px;
+  width: 80px;
+  height: 80px;
+}
+
+.intro-demo .scope {
+  height: 170px;
+}
+
+.intro-demo .livewave {
+  height: 96px;
+}
+
 .tonight .display {
   margin-top: 2px;
 }
@@ -545,6 +622,11 @@ h2 {
 
 .checklist li.warn::before {
   border-color: var(--warn);
+}
+
+.checklist li.bad::before {
+  border-color: var(--bad);
+  background: radial-gradient(var(--bad) 40%, transparent 45%);
 }
 
 .checklist b {
@@ -878,6 +960,9 @@ h2 {
   font-size: 11px;
   color: var(--faint);
   line-height: 1;
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: var(--surface); /* readable where the rate line runs under it */
 }
 
 .tl-hour {
@@ -995,13 +1080,24 @@ h2 {
 
 /* ---------- history ---------- */
 
+/* The dashed top edge is the busiest night; its value sits just above it. */
 .trend {
   position: relative;
   height: 140px;
+  margin-top: 10px;
   display: flex;
   align-items: flex-end;
   gap: 6px;
   padding: 0 0 20px;
+  border-top: 1px dashed var(--line-2);
+}
+
+.trend-max {
+  position: absolute;
+  top: -18px;
+  right: 0;
+  font-size: 11px;
+  color: var(--faint);
 }
 
 .bar {
@@ -1298,6 +1394,15 @@ body:has(.breathe.running) .tabs {
   text-underline-offset: 3px;
 }
 
+button.link {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
 .facts {
   margin: 0;
   padding-left: 18px;
@@ -1314,6 +1419,109 @@ body:has(.breathe.running) .tabs {
 
 .center-block {
   text-align: center;
+}
+
+/* ---------- wide screens ---------- */
+
+.tonight-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+@media (min-width: 900px) {
+  /* The tab bar moves to the top, out of the way of the content. */
+  .tabs {
+    top: calc(16px + var(--safe-t));
+    bottom: auto;
+  }
+
+  body:has(.tabs) .screen {
+    padding-top: calc(104px + var(--safe-t));
+    padding-bottom: 56px;
+  }
+
+  .screen.wide {
+    max-width: 1120px;
+    padding-left: 32px;
+    padding-right: 32px;
+  }
+
+  /* First visit: the words on the left, the sonar at work on the right. */
+  .intro {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+    grid-template-areas: 'head demo' 'body demo';
+    grid-template-rows: auto 1fr;
+    column-gap: 56px;
+    row-gap: 22px;
+    padding-bottom: 24px;
+  }
+
+  .intro-head {
+    align-self: end;
+  }
+
+  .intro .display {
+    font-size: clamp(40px, 3.8vw, 52px);
+  }
+
+  .intro-body {
+    align-self: start;
+  }
+
+  .tonight-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px 32px;
+    align-items: start;
+  }
+
+  .tonight-body > .hero {
+    grid-row: 1 / span 6;
+    align-self: center;
+  }
+
+  .tonight-body > :not(.hero) {
+    grid-column: 2;
+  }
+
+  /* Report: headline number beside its stats, the depth ridges beside the list of dips. */
+  .screen.report {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 20px 24px;
+  }
+
+  .screen.report > * {
+    grid-column: 1 / -1;
+  }
+
+  .screen.report > .hero-metric {
+    grid-column: 1;
+    align-self: center;
+  }
+
+  .screen.report > .stats {
+    grid-column: 2;
+    align-self: center;
+  }
+
+  .screen.report:has(.dips-card) > .ridge-card {
+    grid-column: 1;
+  }
+
+  .screen.report > .dips-card {
+    grid-column: 2;
+    align-self: start;
+  }
+
+  .history .stats.grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .history .night-list {
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -5,6 +5,9 @@ import { go, Header, Notice, Stat } from '../components/ui.tsx'
 import { removeNight } from '../lib/api.ts'
 import { getNight, type LocalNight } from '../lib/db.ts'
 import { downloadJson } from '../lib/download.ts'
+import { isSample, samples, showSamples } from '../lib/samples.ts'
+import { SAMPLE_NIGHTS } from '../sonar/sampleNight.ts'
+import { SampleBanner } from '../components/SampleBanner.tsx'
 import { sharePoster } from '../lib/poster.ts'
 import { fmtClock, fmtDay, fmtDur, fmtSec } from '../lib/format.ts'
 import { decodeWave, WAVE_FS, type NightEvent } from '../sonar/night.ts'
@@ -33,12 +36,27 @@ function Snippet({ wave, e }: { wave: Float32Array; e: NightEvent }) {
 }
 
 export function Report({ id }: { id: string }) {
-  const [night, setNight] = useState<LocalNight | null | undefined>(undefined)
+  const sample = isSample(id)
+  const sampleList = samples.use()
+  const [stored, setStored] = useState<LocalNight | null | undefined>(undefined)
   const [open, setOpen] = useState<number | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  useEffect(() => void getNight(id).then((n) => setNight(n ?? null)), [id])
+  useEffect(() => {
+    // A link to a sample night works on its own: it turns the samples on.
+    if (sample) showSamples()
+    else void getNight(id).then((n) => setStored(n ?? null))
+  }, [id, sample])
+  // undefined while loading (a sample night may still be being made), null when it isn't there.
+  const found = sampleList?.find((n) => n.id === id)
+  const night = !sample ? stored : (found ?? (sampleList?.length === SAMPLE_NIGHTS ? null : undefined))
   const wave = useMemo(() => (night ? decodeWave(night.wave) : new Float32Array()), [night])
-  if (night === undefined) return <main className="screen"><Header title="Report" back="#/history" /></main>
+  if (night === undefined)
+    return (
+      <main className="screen">
+        <Header title="Report" back="#/history" />
+        {sample && <p className="muted" role="status">Making a sample night…</p>}
+      </main>
+    )
   if (night === null)
     return (
       <main className="screen">
@@ -52,8 +70,9 @@ export function Report({ id }: { id: string }) {
   const deep = s.events.filter((e) => e.kind === 'pause').length
   const exportJson = () => downloadJson(`sonar-sleep-${night.startedAt.slice(0, 10)}.json`, night)
   return (
-    <main className="screen report">
+    <main className="screen wide report">
       <Header title={fmtDay(night.startedAt)} back="#/history" />
+      {sample && <SampleBanner />}
 
       <section className="hero-metric">
         <p className="muted">{fmtClock(night.startedAt)} → {fmtClock(night.endedAt)}</p>
@@ -79,14 +98,14 @@ export function Report({ id }: { id: string }) {
         </p>
       </section>
 
-      <section className="card">
+      <section className="card ridge-card">
         <h2>Breathing depth</h2>
         <p className="muted">One ridge per 10 minutes, top to bottom through the night. Amber marks the dips.</p>
         <Ridgeline wave={wave} events={s.events} startedAt={night.startedAt} />
       </section>
 
       {s.events.length > 0 && (
-        <section className="card">
+        <section className="card dips-card">
           <h2>Dips</h2>
           <p className="muted">10 seconds or more of breathing at least 30% shallower than in the minutes before. Deep dips are at least 70% shallower.</p>
           <ul className="events">
@@ -110,7 +129,7 @@ export function Report({ id }: { id: string }) {
       </Notice>
 
       {actionError && <Notice tone="error">{actionError}</Notice>}
-      <div className="actions no-print">
+      {!sample && <div className="actions no-print">
         <button className="btn primary" onClick={() => sharePoster(night).catch((e: unknown) => setActionError(e instanceof Error ? e.message : 'Could not share'))}>
           Share night
         </button>
@@ -129,7 +148,7 @@ export function Report({ id }: { id: string }) {
         >
           Delete
         </button>
-      </div>
+      </div>}
     </main>
   )
 }

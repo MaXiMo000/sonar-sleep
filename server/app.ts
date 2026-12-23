@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { compress } from 'hono/compress'
 import { createAuth, profile } from './auth.ts'
 import type { DB } from './db.ts'
 import { googleRoutes, type GoogleConfig } from './google.ts'
@@ -28,6 +29,7 @@ export function createApp(db: DB, cfg: Config) {
   const app = new Hono<Env>()
   const auth = createAuth(db, cfg.origin)
 
+  app.use('*', compress())
   app.use('*', securityHeaders(cfg.origin.startsWith('https://')))
   app.use('/api/*', apiGuard(cfg.origin, cfg.proxyHops))
   app.use('/api/*', bodyLimit({ maxSize: 1024 * 1024, onError: (c) => fail(c, 413, 'Request too large') }))

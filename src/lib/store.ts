@@ -20,3 +20,5 @@ export function createStore<T>(initial: T) {
     use: () => useSyncExternalStore(subscribe, () => value),
   }
 }
+
+export type Store<T> = ReturnType<typeof createStore<T>>

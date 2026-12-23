@@ -104,7 +104,7 @@ export function decodeWave(b64: string): Float32Array {
   return Float32Array.from(new Int16Array(bytes.buffer), (v) => (v === NO_SIGNAL ? NaN : v / 100))
 }
 
-function toIntervals(flags: Uint8Array): [number, number][] {
+export function toIntervals(flags: Uint8Array): [number, number][] {
   const out: [number, number][] = []
   for (let i = 0; i < flags.length; i++) {
     if (!flags[i]) continue
@@ -145,11 +145,6 @@ export function envelope(wave: Float32Array, winS: number, fs = WAVE_FS): Float3
   return out
 }
 
-const median = (a: number[]) => {
-  const s = [...a].sort((x, y) => x - y)
-  return s[s.length >> 1]
-}
-
 /**
  * Finds dips where breathing amplitude drops ≥30% below the preceding
  * 2-minute baseline for 10–120 s. A drop to under 30% of baseline is marked
@@ -182,15 +177,16 @@ export function analyze(wave: Float32Array, moving: Uint8Array, fs = WAVE_FS): S
   // past a movement or a 10 s gap in tracking: turning over changes how much breathing the sonar sees.
   const step = fs * 5
   const base = new Float64Array(n).fill(NaN)
+  const window = new Float64Array(110 * fs) // typed-array sort: several times faster than an array with a comparator
   let settled = 0, scanned = 0, gap = 0
   for (let blk = 0; blk < n; blk += step) {
     for (; scanned < blk; scanned++) {
       gap = Number.isFinite(wave[scanned]) ? 0 : gap + 1
       if (moving[scanned] || gap >= 10 * fs) settled = scanned + 1
     }
-    const vals: number[] = []
-    for (let j = Math.max(settled, blk - 120 * fs); j < blk - 10 * fs; j++) if (Number.isFinite(amp[j])) vals.push(amp[j])
-    if (vals.length >= 30 * fs) base.fill(median(vals), blk, Math.min(n, blk + step))
+    let c = 0
+    for (let j = Math.max(settled, blk - 120 * fs); j < blk - 10 * fs; j++) if (Number.isFinite(amp[j])) window[c++] = amp[j]
+    if (c >= 30 * fs) base.fill(window.subarray(0, c).sort()[c >> 1], blk, Math.min(n, blk + step))
   }
 
   const events: NightEvent[] = []

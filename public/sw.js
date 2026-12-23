@@ -42,17 +42,22 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return
 
   if (e.request.mode === 'navigate') {
-    // Network first so a new build shows up at once; the cached shell works offline.
+    // Network first so a new build shows up at once, but only for 2 s: a sleeping free server
+    // takes ~15 s to answer, so after that the cached shell opens and the new one is saved for next time.
+    const network = fetch(e.request).then((res) => {
+      if (res.ok) {
+        const copy = res.clone()
+        e.waitUntil(caches.open(CACHE).then((c) => c.put('/', copy.clone())).then(() => copy.text()).then(syncAssets))
+      }
+      return res
+    })
+    e.waitUntil(network.catch(() => {}))
     e.respondWith(
-      fetch(e.request)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone()
-            e.waitUntil(caches.open(CACHE).then((c) => c.put('/', copy.clone())).then(() => copy.text()).then(syncAssets))
-          }
-          return res
-        })
-        .catch(() => caches.match('/').then((hit) => hit || Response.error())),
+      caches.match('/').then((cached) =>
+        cached
+          ? Promise.race([network, new Promise((resolve) => setTimeout(() => resolve(cached), 2000))]).catch(() => cached)
+          : network.catch(() => Response.error()),
+      ),
     )
     return
   }

@@ -1,8 +1,9 @@
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { LiveWave } from '../components/LiveWave.tsx'
 import { Scope } from '../components/Scope.tsx'
 import { SignalDetails } from '../components/SignalDetails.tsx'
 import { go, Header, Notice, Stat } from '../components/ui.tsx'
+import { assessDevice, deviceFacts, type Check } from '../lib/deviceCheck.ts'
 import { settings, updateSettings } from '../lib/settings.ts'
 import { endNight, live, restartSonar, session, setGain, startNight, switchBand } from '../session.ts'
 import type { Sample } from '../sonar/dsp.ts'
@@ -46,6 +47,10 @@ export function Live() {
   const s = live.use()
   const { gain, band } = settings.use()
   const steady = STATUS[useSteadyStatus(s)]
+  const [checks, setChecks] = useState<Check[] | null>(null)
+  useEffect(() => {
+    if (st !== 'running') void deviceFacts().then((f) => setChecks(assessDevice(f)))
+  }, [st])
   const msg =
     health === 'ok' ? steady :
     health === 'recovering' ? { tone: 'info', text: 'Reconnecting the sonar…' } :
@@ -54,9 +59,27 @@ export function Live() {
     return (
       <main className="screen">
         <Header title="Calibrate" back="#/tonight" />
-        <p className="muted">Place the phone 0.5–1 m away, facing your chest, then start the sonar to see it find your breathing.</p>
+        <p className="muted">
+          It needs this phone’s speaker and microphone, the volume up, and you 0.5–1 m away, facing it. The sonar then shows where it finds
+          you and how your chest moves.
+        </p>
+        <section className="card checklist" aria-label="This device">
+          <h2>This device</h2>
+          {checks ? (
+            <ul>
+              {checks.map((c) => (
+                <li key={c.text} className={c.level}>
+                  <b>{c.text}</b>
+                  {c.fix && <span>{c.fix}</span>}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">Checking…</p>
+          )}
+        </section>
         {error && <Notice tone="error">{error}</Notice>}
-        <button className="btn primary wide" onClick={() => void startNight()} disabled={st === 'starting'}>
+        <button className="btn primary wide" onClick={() => void startNight()} disabled={st === 'starting' || !!checks?.some((c) => c.level === 'bad')}>
           {st === 'starting' ? 'Starting…' : 'Start sonar'}
         </button>
       </main>
