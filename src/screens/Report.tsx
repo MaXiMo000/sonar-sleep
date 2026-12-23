@@ -70,7 +70,7 @@ export function Report({ id }: { id: string }) {
   const deep = s.events.filter((e) => e.kind === 'pause').length
   const exportJson = () => downloadJson(`sonar-sleep-${night.startedAt.slice(0, 10)}.json`, night)
   return (
-    <main className="screen report">
+    <main className="screen wide report">
       <Header title={fmtDay(night.startedAt)} back="#/history" />
       {sample && <SampleBanner />}
 
@@ -98,14 +98,14 @@ export function Report({ id }: { id: string }) {
         </p>
       </section>
 
-      <section className="card">
+      <section className="card ridge-card">
         <h2>Breathing depth</h2>
         <p className="muted">One ridge per 10 minutes, top to bottom through the night. Amber marks the dips.</p>
         <Ridgeline wave={wave} events={s.events} startedAt={night.startedAt} />
       </section>
 
       {s.events.length > 0 && (
-        <section className="card">
+        <section className="card dips-card">
           <h2>Dips</h2>
           <p className="muted">10 seconds or more of breathing at least 30% shallower than in the minutes before. Deep dips are at least 70% shallower.</p>
           <ul className="events">

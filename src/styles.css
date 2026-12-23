@@ -1395,6 +1395,109 @@ button.link {
   text-align: center;
 }
 
+/* ---------- wide screens ---------- */
+
+.tonight-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+@media (min-width: 900px) {
+  /* The tab bar moves to the top, out of the way of the content. */
+  .tabs {
+    top: calc(16px + var(--safe-t));
+    bottom: auto;
+  }
+
+  body:has(.tabs) .screen {
+    padding-top: calc(104px + var(--safe-t));
+    padding-bottom: 56px;
+  }
+
+  .screen.wide {
+    max-width: 1120px;
+    padding-left: 32px;
+    padding-right: 32px;
+  }
+
+  /* First visit: the words on the left, the sonar at work on the right. */
+  .intro {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+    grid-template-areas: 'head demo' 'body demo';
+    grid-template-rows: auto 1fr;
+    column-gap: 56px;
+    row-gap: 22px;
+    padding-bottom: 24px;
+  }
+
+  .intro-head {
+    align-self: end;
+  }
+
+  .intro .display {
+    font-size: clamp(40px, 4.4vw, 58px);
+  }
+
+  .intro-body {
+    align-self: start;
+  }
+
+  .tonight-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px 32px;
+    align-items: start;
+  }
+
+  .tonight-body > .hero {
+    grid-row: 1 / span 6;
+    align-self: center;
+  }
+
+  .tonight-body > :not(.hero) {
+    grid-column: 2;
+  }
+
+  /* Report: headline number beside its stats, the depth ridges beside the list of dips. */
+  .screen.report {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 20px 24px;
+  }
+
+  .screen.report > * {
+    grid-column: 1 / -1;
+  }
+
+  .screen.report > .hero-metric {
+    grid-column: 1;
+    align-self: center;
+  }
+
+  .screen.report > .stats {
+    grid-column: 2;
+    align-self: center;
+  }
+
+  .screen.report:has(.dips-card) > .ridge-card {
+    grid-column: 1;
+  }
+
+  .screen.report > .dips-card {
+    grid-column: 2;
+    align-self: start;
+  }
+
+  .history .stats.grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .history .night-list {
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

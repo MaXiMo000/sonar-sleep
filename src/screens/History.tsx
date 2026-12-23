@@ -60,7 +60,7 @@ export function History() {
   const viewingSamples = sampleList !== null && (pick === 'samples' || mine?.length === 0)
   const nights = viewingSamples ? sampleList : mine
   return (
-    <main className="screen">
+    <main className="screen wide history">
       <Header title="History" />
       {both && (
         <div className="segmented" role="tablist" aria-label="Which nights">
