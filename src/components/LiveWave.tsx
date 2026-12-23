@@ -1,21 +1,23 @@
 import { useEffect, useRef } from 'react'
+import type { Store } from '../lib/store.ts'
 import { live } from '../session.ts'
+import type { Sample } from '../sonar/dsp.ts'
 import { theme, useCanvas } from './canvas.ts'
 
 const SECONDS = 30
 
 /** Scrolling chest-displacement trace from the live tracker. */
-export function LiveWave() {
+export function LiveWave({ source = live }: { source?: Store<Sample | null> }) {
   const buf = useRef<{ t: number; mm: number | null; moving: boolean }[]>([])
   useEffect(
     () =>
-      live.subscribe(() => {
-        const s = live.get()
+      source.subscribe(() => {
+        const s = source.get()
         if (!s) return
         buf.current.push({ t: s.t, mm: s.mm, moving: s.moving })
         while (buf.current.length && buf.current[0].t < s.t - SECONDS) buf.current.shift()
       }),
-    [],
+    [source],
   )
   const ref = useCanvas((ctx, w, h) => {
     const pts = buf.current

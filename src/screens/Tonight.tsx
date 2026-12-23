@@ -5,6 +5,7 @@ import { settings as settingsStore, updateSettings } from '../lib/settings.ts'
 import { fmtDay, fmtDur } from '../lib/format.ts'
 import { insights } from '../lib/insights.ts'
 import { session, startNight } from '../session.ts'
+import { Intro } from '../components/Intro.tsx'
 import { go, Notice, Toggle } from '../components/ui.tsx'
 
 function greeting() {
@@ -26,25 +27,33 @@ function useCharging() {
 
 export function Tonight() {
   const settings = settingsStore.use()
-  const [nights, setNights] = useState<LocalNight[]>([])
+  const [nights, setNights] = useState<LocalNight[] | null>(null)
   const { user } = account.use()
   const { status, error, health } = session.use()
   const version = nightsChanged.use()
   const charging = useCharging()
   useEffect(() => void allNights().then((n) => setNights(n.filter((x) => !x.partial))), [version])
-  const last = nights[0] ?? null
-  const streak = useMemo(() => insights(nights).streak, [nights])
+  const last = nights?.[0] ?? null
+  const streak = useMemo(() => insights(nights ?? []).streak, [nights])
+  // A first visit (no nights yet) opens with what the app is and the sonar at work.
+  const firstVisit = nights?.length === 0 && status === 'idle'
   const begin = async () => {
     await startNight()
     if (session.get().status === 'running') go('#/live')
   }
   return (
     <main className="screen tonight">
-      <p className="eyebrow">{new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-      <h1 className="display">
-        {greeting()}
-        {user ? `, ${user.name}` : ''}.
-      </h1>
+      {firstVisit ? (
+        <Intro />
+      ) : (
+        <>
+          <p className="eyebrow">{new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+          <h1 className="display">
+            {greeting()}
+            {user ? `, ${user.name}` : ''}.
+          </h1>
+        </>
+      )}
 
       <div className="hero">
         <button className="sonar-btn" onClick={begin} disabled={status === 'starting'} aria-describedby="hero-sub">

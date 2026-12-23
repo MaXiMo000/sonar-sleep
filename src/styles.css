@@ -432,6 +432,56 @@ h2 {
 
 /* ---------- tonight ---------- */
 
+/* Phones: headline, then the sonar at work, then the words and buttons. */
+.intro {
+  display: grid;
+  gap: 16px;
+  grid-template-areas: 'head' 'demo' 'body';
+}
+
+.intro-head {
+  grid-area: head;
+  display: grid;
+  gap: 8px;
+}
+
+.intro-body {
+  grid-area: body;
+  display: grid;
+  gap: 16px;
+}
+
+.lede {
+  margin: 0;
+  color: var(--muted);
+  font-size: 16px;
+  max-width: 46ch;
+}
+
+.intro-demo {
+  grid-area: demo;
+  margin: 0;
+  gap: 12px;
+}
+
+.intro-demo figcaption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.intro-demo .chip {
+  color: var(--accent);
+}
+
+.intro-demo .scope {
+  height: 170px;
+}
+
+.intro-demo .livewave {
+  height: 96px;
+}
+
 .tonight .display {
   margin-top: 2px;
 }

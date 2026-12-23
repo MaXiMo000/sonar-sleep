@@ -68,6 +68,12 @@ test('tracks breathing rate, distance and a 25 s stop', () => {
   assert.equal(recovered.rate?.avg, s.rate?.avg)
 })
 
+// The first screen runs 24 s of the simulated bedroom ahead (src/demo.ts) so it opens locked on.
+test('24 s of simulated audio is enough to show a distance and a breathing rate', () => {
+  const last = simulate(24).samples.at(-1)!
+  assert.ok(last.distance !== null && last.mm !== null && last.rate !== null && Math.abs(last.rate - 15) < 1, JSON.stringify({ ...last, profile: undefined }))
+})
+
 // Phones drop audio blocks and run speaker and mic on slightly different clocks.
 // Before frames were cut at the direct path, both of these scored 0%.
 test('keeps tracking through dropped audio blocks', () => {
