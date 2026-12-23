@@ -5,7 +5,8 @@ import { go, Header, Notice, Stat } from '../components/ui.tsx'
 import { removeNight } from '../lib/api.ts'
 import { getNight, type LocalNight } from '../lib/db.ts'
 import { downloadJson } from '../lib/download.ts'
-import { isSample, samples } from '../lib/samples.ts'
+import { isSample, samples, showSamples } from '../lib/samples.ts'
+import { SAMPLE_NIGHTS } from '../sonar/sampleNight.ts'
 import { SampleBanner } from '../components/SampleBanner.tsx'
 import { sharePoster } from '../lib/poster.ts'
 import { fmtClock, fmtDay, fmtDur, fmtSec } from '../lib/format.ts'
@@ -41,10 +42,13 @@ export function Report({ id }: { id: string }) {
   const [open, setOpen] = useState<number | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   useEffect(() => {
-    if (!sample) void getNight(id).then((n) => setStored(n ?? null))
+    // A link to a sample night works on its own: it turns the samples on.
+    if (sample) showSamples()
+    else void getNight(id).then((n) => setStored(n ?? null))
   }, [id, sample])
   // undefined while loading (a sample night may still be being made), null when it isn't there.
-  const night = !sample ? stored : sampleList === null ? null : sampleList.find((n) => n.id === id)
+  const found = sampleList?.find((n) => n.id === id)
+  const night = !sample ? stored : (found ?? (sampleList?.length === SAMPLE_NIGHTS ? null : undefined))
   const wave = useMemo(() => (night ? decodeWave(night.wave) : new Float32Array()), [night])
   if (night === undefined)
     return (
@@ -57,7 +61,7 @@ export function Report({ id }: { id: string }) {
     return (
       <main className="screen">
         <Header title="Report" back="#/history" />
-        <Notice>{sample ? 'Sample nights are off.' : 'That night isn’t on this device.'}</Notice>
+        <Notice>That night isn’t on this device.</Notice>
       </main>
     )
   const s = night.summary
