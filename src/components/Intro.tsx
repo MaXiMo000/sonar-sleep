@@ -1,8 +1,9 @@
 import { useEffect } from 'react'
 import { demo, DEMO_MPB, startDemo } from '../demo.ts'
+import { showSamples } from '../lib/samples.ts'
 import { LiveWave } from './LiveWave.tsx'
 import { Scope } from './Scope.tsx'
-import { Stat } from './ui.tsx'
+import { go, Stat } from './ui.tsx'
 
 /** What a new visitor sees first: what the app is, and its tracker following a simulated sleeper. */
 export function Intro() {
@@ -20,7 +21,8 @@ export function Intro() {
           millimetres, the echoes shift. No wearable, no camera, and the audio never leaves the phone.
         </p>
         <div className="actions">
-          <a className="btn primary" href="#/live">Try it on this phone</a>
+          <button className="btn primary" onClick={() => { showSamples(); go('#/report/sample-1') }}>See a sample night</button>
+          <a className="btn" href="#/live">Try it on this phone</a>
         </div>
       </div>
       <figure className="card intro-demo">

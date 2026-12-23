@@ -104,7 +104,7 @@ export function decodeWave(b64: string): Float32Array {
   return Float32Array.from(new Int16Array(bytes.buffer), (v) => (v === NO_SIGNAL ? NaN : v / 100))
 }
 
-function toIntervals(flags: Uint8Array): [number, number][] {
+export function toIntervals(flags: Uint8Array): [number, number][] {
   const out: [number, number][] = []
   for (let i = 0; i < flags.length; i++) {
     if (!flags[i]) continue
